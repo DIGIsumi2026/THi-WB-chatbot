@@ -1,7 +1,6 @@
 export const MAIN_MENU = `👋 Welcome to *THi — Tech Without Limits*!
 
-Tell us what you're looking for. You can type naturally—no menu numbers required.
-
+Tell us what you're looking for
 🔊 Bluetooth speakers
 📺 Smart TVs
 🎮 Gaming mice and accessories
