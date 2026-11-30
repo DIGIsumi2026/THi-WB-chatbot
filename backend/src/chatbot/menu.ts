@@ -1,15 +1,14 @@
-export const MAIN_MENU = `👋 Welcome to *THi — Tech Without Limits*!
+export const MAIN_MENU = `Welcome to *THi — Tech Without Limits*!
 
-Tell us what you're looking for
+What product can we help you find today? 😊
+
 🔊 Bluetooth speakers
 📺 Smart TVs
-🎮 Gaming mice and accessories
+🎮 Gaming accessories
 🍳 Air fryers and kitchen appliances
 🎧 Headphones and phone accessories
 
 You can also type:
-• *D220* — exact model details
-• *price BL59* — price and availability inquiry
 • *showroom* — location and contact
 • *support* — warranty and technical support
 • *agent* — speak to our sales team
