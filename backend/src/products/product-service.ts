@@ -40,3 +40,16 @@ export function stockLabel(p: CatalogProduct): string {
     default: return 'Please confirm with sales'
   }
 }
+
+/** Reload by UUID so resumed conversations use the current catalog price/stock. */
+export async function getProductById(id: string): Promise<CatalogProduct | null> {
+  const { data, error } = await getSupabase()
+    .from('products')
+    .select('id,catalog_item_no,name,brand,category,model,product_code,specifications,image_url,price_lkr,price_verified_at,availability_status,source_page')
+    .eq('id', id)
+    .eq('is_active', true)
+    .maybeSingle()
+  if (error) throw new Error(`Supabase product lookup failed: ${error.message}`)
+  return (data ?? null) as CatalogProduct | null
+}
+

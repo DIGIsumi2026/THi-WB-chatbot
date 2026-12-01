@@ -1,20 +1,18 @@
-import {MAIN_MENU, SHOWROOM_INFO } from './menu.js'
-import {detectGeneralIntent, refersToCurrentProduct, requestedPosition } from './intent.js'
-import {normalizeMessage, parseProductQuery, type QueryIntent } from './query-parser.js'
-import {priceLabel, searchProducts, stockLabel, type CatalogProduct } from '../products/product-service.js'
+import { MAIN_MENU, SHOWROOM_INFO } from './menu.js'
+import { detectGeneralIntent, refersToCurrentProduct, requestedPosition } from './intent.js'
+import { normalizeMessage, parseProductQuery, type QueryIntent } from './query-parser.js'
+import { getProductById, priceLabel, searchProducts, stockLabel, type CatalogProduct } from '../products/product-service.js'
+import { createMemoryConversationStore, supabaseConversationStore, type ConversationContext, type ConversationStore } from './conversation-store.js'
 
 export interface BotReply { text: string; imageUrl?: string }
 type ProductSearch = (term: string, offset?: number, limit?: number) => Promise<CatalogProduct[]>
-interface SearchState {
-  term?: string
-  nextOffset?: number
-  lastPage: CatalogProduct[]
-  selected?: CatalogProduct
-  touchedAt: number
+type ProductLookup = (id: string) => Promise<CatalogProduct | null>
+export interface RouterOptions {
+  store?: ConversationStore
+  lookupProduct?: ProductLookup
 }
 
 const PAGE_SIZE = 5
-const STATE_TTL_MS = 24 * 60 * 60 * 1000
 const plain = (text: string): BotReply => ({ text })
 
 function productTitle(p: CatalogProduct): string {
@@ -53,105 +51,127 @@ function productList(products: CatalogProduct[], term: string, hasMore: boolean)
     '\nAsk naturally, e.g. "How much is D220?"')
 }
 
-function selectionPrompt(page: CatalogProduct[]): BotReply {
-  if (page.length) {
+function selectionPrompt(pageLength: number): BotReply {
+  if (pageLength) {
     return plain('Which product do you mean? Reply with its model or say *the first one* / *the second one*.')
   }
   return plain('Which product are you interested in? For example, *W-KING D220*, *gaming mouse* or *43 inch TV*.')
 }
 
-/** Instance-scoped routing makes intent matching testable without a live database. */
-export function createBotRouter(search: ProductSearch) {
-  const stateByJid = new Map<string, SearchState>()
-  function getState(jid: string): SearchState {
-    const old = stateByJid.get(jid)
-    if (old && Date.now()-old.touchedAt < STATE_TTL_MS) {
-      old.touchedAt = Date.now()
-      return old
-    }
-    const fresh: SearchState = { lastPage:[], touchedAt: Date.now() }
-    stateByJid.set(jid, fresh)
-    return fresh
-  }
+/**
+ * Search the catalog and persist the IDs shown, preserving ordering for "first one".
+ * The exported production router uses Supabase; test-created routers default to memory.
+ */
+export function createBotRouter(search: ProductSearch, options: RouterOptions = {}) {
+  const store = options.store ?? createMemoryConversationStore()
+  const knownProducts = new Map<string, CatalogProduct>()
+  const lookupProduct: ProductLookup = options.lookupProduct ??
+    (async id => knownProducts.get(id) ?? null)
 
-  async function find(jid: string, term: string, offset = 0, intent: QueryIntent = 'browse'): Promise<BotReply> {
-    try {
-      const found = await search(term, offset, PAGE_SIZE+1)
-      const page = found.slice(0,PAGE_SIZE)
-      const state = getState(jid)
-      if (!page.length) {
-        if (offset) return plain('There are no more matches. Try a new product search.')
-        state.term = undefined
-        state.nextOffset = undefined
-        state.lastPage = []
-        state.selected = undefined
-        return plain(`Sorry, I couldn't find products matching *${term}* in our catalog.\n`+
-          'Try another product name or ask for the sales team.')
-      }
-      const hasMore = found.length > PAGE_SIZE
-      state.term = term
-      state.nextOffset = hasMore ? offset+PAGE_SIZE : undefined
-      state.lastPage = page
-      state.selected = page.length === 1 && !hasMore ? page[0] : undefined
-      if (page.length === 1 && !hasMore) return productDetails(page[0],intent)
-      return productList(page,term,hasMore)
-    } catch(err) {
-      console.error('[THi catalog search failed]',err)
-      return plain('Our product catalog is temporarily unavailable. Please contact +94 70 709 0909.')
+  async function find(jid: string, state: ConversationContext, term: string,
+    offset = 0, intent: QueryIntent = 'browse'): Promise<BotReply> {
+    const results = await search(term, offset, PAGE_SIZE + 1)
+    const page = results.slice(0, PAGE_SIZE)
+    if (!page.length) {
+      if (offset > 0) return plain('There are no more matches. Try a new product search.')
+      state.term = undefined
+      state.nextOffset = undefined
+      state.lastPageIds = []
+      state.selectedProductId = undefined
+      await store.save(jid, state)
+      return plain(`Sorry, I couldn't find products matching *${term}* in our catalog.\n` +
+        'Try another product name or ask for the sales team.')
     }
+
+    for (const item of page) knownProducts.set(item.id, item)
+    const hasMore = results.length > PAGE_SIZE
+    state.term = term
+    state.nextOffset = hasMore ? offset + PAGE_SIZE : undefined
+    state.lastPageIds = page.map(p => p.id)
+    state.selectedProductId = page.length === 1 && !hasMore ? page[0].id : undefined
+    await store.save(jid, state) // Persist BEFORE returning the message to WhatsApp.
+
+    if (page.length === 1 && !hasMore) return productDetails(page[0], intent)
+    return productList(page, term, hasMore)
   }
 
   async function replyFor(jid: string, inputText: string): Promise<BotReply> {
     const input = inputText.trim()
     if (!input || input.length > 400) return plain('Please send a short product name or question.')
     const lower = normalizeMessage(input)
-    const state = getState(jid)
     const general = detectGeneralIntent(input)
 
-    if (general === 'menu') {
-      stateByJid.delete(jid)
-      return plain(MAIN_MENU)
-    }
-    if (general === 'more') {
-      if (!state.term || state.nextOffset === undefined) return plain('No more products to show. Try another product name.')
-      return find(jid,state.term,state.nextOffset)
-    }
-    if (general === 'delivery') return plain('🏬 We currently offer *showroom collection only*. Delivery is not available.\n\n'+SHOWROOM_INFO)
-    if (general === 'location') return plain(SHOWROOM_INFO)
-    if (general === 'hours') return plain('🕒 Please contact our showroom team to confirm today’s opening hours.\n📞 +94 70 709 0909')
-    if (general === 'support') return plain('🛠️ Need warranty or technical support?\nContact +94 70 709 0909 or info@thi.lk.\nA support ticket system will be added with the admin portal.')
-    if (general === 'agent') return plain('👨‍💼 Our sales team can help with prices, product selection and purchase inquiries.\n📞 +94 70 709 0909\n📧 info@thi.lk\n\nLive staff takeover is not active yet.')
-    if (general === 'order_status') return plain('📦 Order tracking will be enabled when the staff-approved sales dashboard is ready.\nFor now, contact +94 70 709 0909.')
+    try {
+      if (general === 'menu') {
+        await store.clear(jid)
+        return plain(MAIN_MENU)
+      }
 
-    const { query, intent } = parseProductQuery(input)
-    const position = requestedPosition(input)
-    if (position !== null && state.lastPage.length) {
-      const product = state.lastPage[position]
-      if (!product) return plain(`Please choose a product between 1 and ${state.lastPage.length}, or type its model.`)
-      state.selected = product
-      return productDetails(product,intent)
-    }
+      const state = await store.load(jid) ?? { lastPageIds: [] }
 
-    // A phrase like "How much is that?" or "Can I buy this?" refers to the
-    // latest explicitly selected product, not an ambiguous multi-item listing.
-    if (!query || (refersToCurrentProduct(lower) && /^(?:it|this|that|the\s+product|same\s+one)$/.test(query))) {
-      if (state.selected && (intent !== 'browse' || refersToCurrentProduct(lower) || general === 'purchase'))
-        return productDetails(state.selected,intent === 'browse' && general === 'purchase' ? 'purchase' : intent)
-      if (intent !== 'browse' || general === 'purchase' || refersToCurrentProduct(lower)) return selectionPrompt(state.lastPage)
-      return plain('Tell us what product you need, such as *Bluetooth speaker* or *43 inch TV*.')
-    }
+      if (general === 'more') {
+        if (!state.term || state.nextOffset === undefined)
+          return plain('No more products to show. Try another product name.')
+        return await find(jid, state, state.term, state.nextOffset)
+      }
+      if (general === 'delivery') return plain('🏬 We currently offer *showroom collection only*. Delivery is not available.\n\n' + SHOWROOM_INFO)
+      if (general === 'location') return plain(SHOWROOM_INFO)
+      if (general === 'hours') return plain('🕒 Please contact our showroom team to confirm today’s opening hours.\n📞 +94 70 709 0909')
+      if (general === 'support') return plain('🛠️ Need warranty or technical support?\nContact +94 70 709 0909 or info@thi.lk.\nA support ticket system will be added with the admin portal.')
+      if (general === 'agent') return plain('👨‍💼 Our sales team can help with prices, product selection and purchase inquiries.\n📞 +94 70 709 0909\n📧 info@thi.lk\n\nLive staff takeover is not active yet.')
+      if (general === 'order_status') return plain('📦 Order tracking will be enabled when the staff-approved sales dashboard is ready.\nFor now, contact +94 70 709 0909.')
 
-    // If the last product is selected and user says only "buy" / "purchase", use it.
-    if (general === 'purchase') {
-      if (state.selected) return productDetails(state.selected,'purchase')
-      return selectionPrompt(state.lastPage)
-    }
+      const { query, intent } = parseProductQuery(input)
+      const position = requestedPosition(input)
+      if (position !== null && state.lastPageIds.length) {
+        const id = state.lastPageIds[position]
+        if (!id) return plain(`Please choose a product between 1 and ${state.lastPageIds.length}, or type its model.`)
+        const product = await lookupProduct(id)
+        if (!product) return plain('That product is no longer listed. Please search for another product.')
+        state.selectedProductId = id
+        await store.save(jid, state)
+        return productDetails(product, intent)
+      }
 
-    return find(jid,query,0,intent)
+      if (!query || (refersToCurrentProduct(lower) && /^(?:it|this|that|the\s+product|same\s+one)$/.test(query))) {
+        if (state.selectedProductId && (intent !== 'browse' || refersToCurrentProduct(lower) || general === 'purchase')) {
+          const product = await lookupProduct(state.selectedProductId)
+          if (!product) {
+            state.selectedProductId = undefined
+            await store.save(jid, state)
+            return plain('That product is no longer listed. Please search for another product.')
+          }
+          // Re-read from products: current staff-approved price/stock, not old snapshots.
+          await store.save(jid, state)
+          return productDetails(product, intent === 'browse' && general === 'purchase' ? 'purchase' : intent)
+        }
+        if (intent !== 'browse' || general === 'purchase' || refersToCurrentProduct(lower))
+          return selectionPrompt(state.lastPageIds.length)
+        return plain('Tell us what product you need, such as *Bluetooth speaker* or *43 inch TV*.')
+      }
+
+      if (general === 'purchase') {
+        if (state.selectedProductId) {
+          const product = await lookupProduct(state.selectedProductId)
+          if (!product) return plain('That product is no longer listed. Please search for another product.')
+          await store.save(jid, state)
+          return productDetails(product, 'purchase')
+        }
+        return selectionPrompt(state.lastPageIds.length)
+      }
+
+      return await find(jid, state, query, 0, intent)
+    } catch (error) {
+      console.error('[THi conversation context / catalog error]', error)
+      return plain('Sorry, we cannot access your product conversation right now. Please try again shortly, or contact +94 70 709 0909.')
+    }
   }
 
   return { replyFor }
 }
 
-// Existing WhatsApp message-handler can keep importing replyFor unchanged.
-export const { replyFor } = createBotRouter(searchProducts)
+// Live bot: Supabase-backed state and fresh product lookup.
+export const { replyFor } = createBotRouter(searchProducts, {
+  store: supabaseConversationStore,
+  lookupProduct: getProductById
+})
