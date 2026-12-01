@@ -1,7 +1,8 @@
 import { MAIN_MENU, SHOWROOM_INFO } from './menu.js'
 import { detectGeneralIntent, refersToCurrentProduct, requestedPosition } from './intent.js'
+import { detectCategory } from './category-macher.js'
 import { normalizeMessage, parseProductQuery, type QueryIntent } from './query-parser.js'
-import { getProductById, priceLabel, searchProducts, searchBrands, searchProductsByBrand, stockLabel, type CatalogProduct, type BrandMatch } from '../products/product-service.js'
+import { getProductById, priceLabel, searchProducts, searchBrands, searchProductsByBrand, searchCategoryProducts, stockLabel, type CatalogProduct, type BrandMatch } from '../products/product-service.js'
 import { createMemoryConversationStore, supabaseConversationStore, type ConversationContext, type ConversationStore } from './conversation-store.js'
 
 export interface BotReply {
@@ -12,11 +13,13 @@ type ProductSearch = (term: string, offset?: number, limit?: number) => Promise<
 type ProductLookup = (id: string) => Promise<CatalogProduct | null>
 type BrandSearch = (term: string) => Promise<BrandMatch[]>
 type BrandProductSearch = (term: string, brand: string, offset?: number, limit?: number) => Promise<CatalogProduct[]>
+type CategorySearch = (term: string) => Promise<CatalogProduct[]>
 export interface RouterOptions {
   store?: ConversationStore
   lookupProduct?: ProductLookup
   searchBrands?: BrandSearch
   searchByBrand?: BrandProductSearch
+  searchCategory?: CategorySearch
 }
 
 const PAGE_SIZE = 5
@@ -79,12 +82,22 @@ export function createBotRouter(search: ProductSearch, options: RouterOptions = 
   const knownProducts = new Map<string, CatalogProduct>()
   const searchBrandOptions = options.searchBrands ?? searchBrands
   const searchByBrand = options.searchByBrand ?? searchProductsByBrand
+  const searchCategory = options.searchCategory ?? (search === searchProducts
+    ? searchCategoryProducts
+    : async (term: string) => search(term, 0, 500))
   const lookupProduct: ProductLookup = options.lookupProduct ??
     (async id => knownProducts.get(id) ?? null)
 
   async function find(jid: string, state: ConversationContext, term: string,
     offset = 0, intent: QueryIntent = 'browse', brand?: string): Promise<BotReply> {
-    const results = brand ? await searchByBrand(term, brand, offset, PAGE_SIZE + 1) : await search(term, offset, PAGE_SIZE + 1)
+    const isCategory = detectCategory(term) !== null
+    const results = isCategory
+      ? (await searchCategory(term))
+          .filter(p => !brand || p.brand.toLowerCase() === brand.toLowerCase())
+          .slice(offset, offset + PAGE_SIZE + 1)
+      : brand
+        ? await searchByBrand(term, brand, offset, PAGE_SIZE + 1)
+        : await search(term, offset, PAGE_SIZE + 1)
     const page = results.slice(0, PAGE_SIZE)
     if (!page.length) {
       if (offset > 0) return plain('There are no more matches. Try a new product search.')
@@ -198,27 +211,42 @@ export function createBotRouter(search: ProductSearch, options: RouterOptions = 
         return selectionPrompt(state.lastPageIds.length)
       }
 
-      // Specific model/price inquiries bypass brand selection, preserving old behavior.
+      // Exact models bypass the brand menu; category browsing NEVER does.
+      // In particular, the old `names.length > 1` condition was the bug:
+      // it immediately listed items for all single-brand categories.
       const looksLikeModel = /\b(?:[a-z]{1,6}[- ]?\d{2,}[\w-]*|\d{4,}[a-z-]*|[a-z]+\d{2,}[\w-]*)\b/i.test(query)
-      if (!looksLikeModel && intent === 'browse') {
-        const brands = await searchBrandOptions(query)
-        const names = [...new Set(brands.map(b => b.brand))]
-        if (names.length > 1) {
-          state.pendingBrandTerm = query
-          state.brandOptions = names
-          state.selectedBrand = undefined
-          state.selectedProductId = undefined
-          state.lastPageIds = []
-          state.nextOffset = undefined
-          await store.save(jid, state)
-          return {
-            text: `🏷️ *Choose a brand for ${query}*\n\n` +
-              names.map((b,i) => `${i+1}. *${b}*`).join('\n') +
-              '\n\nTap a brand button, type its name or reply with its number.',
-            brandChoices: names.slice(0, 3) // Supported quick replies: max three; text for all others.
-          }
+      const category = detectCategory(query)
+      let names: string[] = []
+      if (category) {
+        // Category lookup uses actual active products, not the older brand RPC.
+        const categoryProducts = await searchCategory(query)
+        names = [...new Set(categoryProducts.map(p => p.brand).filter(Boolean))]
+      } else if (!looksLikeModel && intent === 'browse') {
+        names = [...new Set((await searchBrandOptions(query)).map(b => b.brand).filter(Boolean))]
+      }
+
+      if (names.length > 0) {
+        names.sort((a,b) => a.localeCompare(b))
+        names = names.slice(0,25)
+        state.pendingBrandTerm = query
+        state.brandOptions = names
+        state.selectedBrand = undefined
+        state.selectedProductId = undefined
+        state.lastPageIds = []
+        state.nextOffset = undefined
+        state.term = undefined
+        await store.save(jid, state)
+        const label = category?.title ?? query
+        return {
+          text: `🏷️ *Select a brand — ${label}*\n\n` +
+            names.map((b,i) => `${i+1}. *${b}*`).join('\n') +
+            '\n\nTap a brand button, type the brand name, or reply with the number.',
+          brandChoices: names // All brands listed; sender picks up to 3 quick-reply buttons.
         }
-        if (names.length === 1) return await find(jid, state, query, 0, intent, names[0])
+      }
+      if (category) {
+        return plain(`Sorry, there are currently no active products in *${category.title}*. ` +
+          'Please try another category or contact our sales team.')
       }
       return await find(jid, state, query, 0, intent)
     } catch (error) {
@@ -235,5 +263,6 @@ export const { replyFor } = createBotRouter(searchProducts, {
   store: supabaseConversationStore,
   lookupProduct: getProductById,
   searchBrands,
-  searchByBrand: searchProductsByBrand
+  searchByBrand: searchProductsByBrand,
+  searchCategory: searchCategoryProducts
 })

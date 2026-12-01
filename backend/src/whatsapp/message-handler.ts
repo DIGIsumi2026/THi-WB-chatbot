@@ -59,7 +59,7 @@ export async function handleIncomingMessage(socket: WASocket, message: WAMessage
   if (reply.brandChoices?.length) {
     // Always send readable text as a fallback; experimental buttons follow it.
     await socket.sendMessage(jid, { text: reply.text })
-    if (process.env.BRAND_BUTTON_MODE === 'experimental') {
+    if ((process.env.BRAND_BUTTON_MODE ?? 'experimental').toLowerCase() !== 'off') {
       try {
         await sendExperimentalBrandButtons(socket, jid, reply.brandChoices)
       } catch (error) {

@@ -1,3 +1,4 @@
+import { categoryMatches, detectCategory } from '../chatbot/category-macher.js'
 import { getSupabase } from '../database/supabase.js'
 
 export interface CatalogProduct {
@@ -63,4 +64,42 @@ export async function getProductById(id: string): Promise<CatalogProduct | null>
     .eq('id', id).eq('is_active', true).maybeSingle()
   if (error) throw new Error(`Supabase product lookup failed: ${error.message}`)
   return (data ?? null) as CatalogProduct | null
+}
+
+
+/**
+ * Phase 5 brand-first category browsing.
+ * Read active catalog rows directly so the older full-text RPC cannot skip
+ * brands when PDF categories share multiple product types (TVs/speakers/remotes).
+ * Suitable for the current small showroom catalog; upgrade to an indexed RPC
+ * if the catalog grows beyond a few thousand items.
+ */
+export type CategoryCatalogProduct = CatalogProduct & { tags?: string[] }
+let categoryCache: { rows: CategoryCatalogProduct[]; until: number } | undefined
+const CATEGORY_CACHE_MS = 30_000
+
+async function allActiveCatalogProducts(): Promise<CategoryCatalogProduct[]> {
+  if (categoryCache && Date.now() < categoryCache.until) return categoryCache.rows
+  const rows: CategoryCatalogProduct[] = []
+  const step = 500
+  for (let offset = 0; offset < 5000; offset += step) {
+    const { data, error } = await getSupabase().from('products')
+      .select('id,catalog_item_no,name,brand,category,model,product_code,specifications,image_url,price_lkr,price_verified_at,availability_status,source_page,tags')
+      .eq('is_active', true)
+      .order('catalog_item_no', { ascending: true })
+      .range(offset, offset + step - 1)
+    if (error) throw new Error(`Cannot load active products for brand browsing: ${error.message}`)
+    rows.push(...(data ?? []) as CategoryCatalogProduct[])
+    if (!data || data.length < step) break
+    if (offset + step >= 5000) throw new Error('Catalog exceeds category browser limit (5000). Add a server-side RPC.')
+  }
+  categoryCache = { rows, until: Date.now() + CATEGORY_CACHE_MS }
+  return rows
+}
+
+export async function searchCategoryProducts(term: string): Promise<CatalogProduct[]> {
+  const category = detectCategory(term)
+  if (!category) return []
+  const all = await allActiveCatalogProducts()
+  return all.filter(product => categoryMatches(category, product, term))
 }
