@@ -8,6 +8,8 @@ import { createMemoryConversationStore, supabaseConversationStore, type Conversa
 export interface BotReply {
   text: string; imageUrl?: string; brandChoices?: string[]
   productImages?: { imageUrl: string; caption: string }[]
+  productChoices?: { id: string; label: string }[]
+  productHasMore?: boolean
 }
 type ProductSearch = (term: string, offset?: number, limit?: number) => Promise<CatalogProduct[]>
 type ProductLookup = (id: string) => Promise<CatalogProduct | null>
@@ -44,25 +46,25 @@ function productDetails(p: CatalogProduct, intent: QueryIntent = 'browse'): BotR
     ? '\nOur staff must confirm availability and the quotation before an order is accepted. We are not recording purchase requests in this version.'
     : '\nYou can ask a follow-up like *How much is that?* or *Can I buy it?*'
   return {
-    text: `${header}\n\n*${productTitle(p)}*\n🏷️ ${p.brand}\n📝 ${p.specifications || 'Please ask our sales team for specifications.'}\n\n`+
+    text: `${header}\n\n*${productTitle(p)}*\n🏷️ Brand: ${p.brand}\n📝 ${excerpt(p.specifications, 480)}\n\n`+
       `💰 Price: ${priceLabel(p)}\n📦 Availability: ${stockLabel(p)}\n`+
       note + '\n\n🏬 *Showroom collection only.*\nType *menu* to return home.',
     imageUrl: p.image_url ?? undefined
   }
 }
 
+/**
+ * A brand search now offers a PRODUCT POLL, not a wall of specifications.
+ * Only the customer's final product selection receives an image and details.
+ */
 function productList(products: CatalogProduct[], term: string, hasMore: boolean): BotReply {
-  const lines = products.map((p, i) =>
-    `${i+1}. *${productTitle(p)}*\n   ${excerpt(p.specifications)}\n   💰 ${priceLabel(p)}`
-  ).join('\n\n')
   return {
-    text: `🔎 *Here are products matching "${term}":*\n\n${lines}\n\n` +
-      `Type a model name, *the first one*, or a product number (1–${products.length}) to see details.` +
-      (hasMore ? '\nSay *more* for additional products.' : '') +
-      '\nAsk naturally, e.g. "How much is D220?"',
-    productImages: products.filter(p => !!p.image_url).map(p => ({
-      imageUrl: p.image_url!, caption: `📦 ${productTitle(p)}\nBrand: ${p.brand}\n💰 ${priceLabel(p)}`
-    }))
+    text: `✅ *${term}*\n\n` +
+      '🛍️ *Choose a product* in the poll below.\n' +
+      'Tap a model and vote to receive its *photo, specifications and price status*.\n\n' +
+      'If the poll is unavailable, reply with a product number (1–' + products.length + ').',
+    productChoices: products.map(p => ({ id: p.id, label: productTitle(p) })),
+    productHasMore: hasMore
   }
 }
 
@@ -119,10 +121,10 @@ export function createBotRouter(search: ProductSearch, options: RouterOptions = 
     state.selectedBrand = brand
     state.nextOffset = hasMore ? offset + PAGE_SIZE : undefined
     state.lastPageIds = page.map(p => p.id)
-    state.selectedProductId = page.length === 1 && !hasMore ? page[0].id : undefined
+    state.selectedProductId = !brand && page.length === 1 && !hasMore ? page[0].id : undefined
     await store.save(jid, state) // Persist BEFORE returning the message to WhatsApp.
 
-    if (page.length === 1 && !hasMore) return productDetails(page[0], intent)
+    if (!brand && page.length === 1 && !hasMore) return productDetails(page[0], intent)
     return productList(page, brand ? `${brand} — ${term}` : term, hasMore)
   }
 
@@ -139,6 +141,20 @@ export function createBotRouter(search: ProductSearch, options: RouterOptions = 
       }
 
       const state = await store.load(jid) ?? { lastPageIds: [] }
+
+      // Product poll votes carry an exact UUID. Accept ONLY IDs on the latest
+      // product page saved for this chat, preventing stale/spoofed selections.
+      if (lower.startsWith('product:')) {
+        const id = input.slice('product:'.length).trim()
+        if (!state.lastPageIds.includes(id)) {
+          return plain('That product choice is no longer active. Please choose from the latest product poll.')
+        }
+        const product = await lookupProduct(id)
+        if (!product) return plain('This product is no longer available in the catalog. Please search again.')
+        state.selectedProductId = id
+        await store.save(jid, state)
+        return productDetails(product)
+      }
 
       if (general === 'more') {
         if (!state.term || state.nextOffset === undefined)

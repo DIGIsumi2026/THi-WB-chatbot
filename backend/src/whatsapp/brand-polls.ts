@@ -26,6 +26,7 @@ type StoredPoll = {
   options: string[]
   createdAt: number
   handled: boolean
+  actions: Record<string, string>
 }
 
 const polls = new Map<string, StoredPoll>()
@@ -98,10 +99,59 @@ export async function sendBrandPoll(
       message: sent,
       options,
       createdAt: Date.now(),
-      handled: false
+      handled: false,
+      actions: Object.fromEntries(options.map(option => [option, option === BACK_TO_MENU ? 'menu' : option]))
     })
     console.log(`[THi Bot] Brand poll created for ${options.length} choices.`)
   }
+}
+
+/**
+ * Product selection poll: ONLY model labels, no specifications or image batch.
+ * An option maps to a product UUID, and the router verifies this UUID against
+ * the latest page saved in Supabase before revealing the selected details.
+ */
+export async function sendProductPoll(
+  socket: WASocket,
+  jid: string,
+  products: ReadonlyArray<{ id: string; label: string }>,
+  hasMore: boolean
+): Promise<void> {
+  prunePolls()
+  if (!products.length) return
+  const entries: Array<[string, string]> = []
+  const taken = new Set<string>()
+  for (const [index, product] of products.slice(0, 5).entries()) {
+    const title = product.label.replace(/\s+/g, ' ').trim().slice(0, 75)
+    let label = `${index + 1}. ${title}`
+    // Ensure unique poll option labels, even with duplicate names.
+    if (taken.has(label)) label = `${index + 1}. ${title.slice(0, 66)} (${index + 1})`
+    taken.add(label)
+    entries.push([label, `product:${product.id}`])
+  }
+  if (hasMore) entries.push(['➡️ Show more products', 'more'])
+  entries.push([BACK_TO_MENU, 'menu'])
+
+  const options = entries.map(([label]) => label)
+  const sent = await socket.sendMessage(jid, {
+    poll: {
+      name: '🛍️ Choose one product',
+      values: options,
+      selectableCount: 1
+    }
+  })
+  if (!sent?.key.id || !sent.message) {
+    throw new Error('WhatsApp did not return a product poll message ID and content.')
+  }
+  polls.set(sent.key.id, {
+    jid,
+    message: sent,
+    options,
+    createdAt: Date.now(),
+    handled: false,
+    actions: Object.fromEntries(entries)
+  })
+  console.log(`[THi Bot] Product poll created with ${products.length} model choices.`)
 }
 
 export function choiceFromOptionHashes(
@@ -123,9 +173,11 @@ async function dispatchChoice(
   if (poll.handled || Date.now() - poll.createdAt > POLL_TTL_MS) return
   if (!poll.options.includes(choice)) return
   poll.handled = true // prevent duplicate product responses
-  console.log(`[THi Bot] Brand poll selection received: ${choice}`)
+  const action = poll.actions[choice]
+  if (!action) return
+  console.log(`[THi Bot] Poll selection received: ${choice}`)
   try {
-    await onChoice(poll.jid, choice === BACK_TO_MENU ? 'menu' : choice)
+    await onChoice(poll.jid, action)
   } catch (error) {
     // Allow a retry via a typed brand name rather than silently claiming success.
     console.error('[THi Bot] Brand selection reply failed:', error)

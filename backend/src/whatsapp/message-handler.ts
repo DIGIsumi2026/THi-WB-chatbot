@@ -4,7 +4,8 @@ import { replyFor } from '../chatbot/router.js'
 import {
   handleRawBrandPollVote,
   registerBrandPollVoteHandler,
-  sendBrandPoll
+  sendBrandPoll,
+  sendProductPoll
 } from './brand-polls.js'
 
 const processedMessageIds = new Set<string>()
@@ -67,6 +68,28 @@ async function sendBotReply(
     return
   }
 
+  // Brand selected: show ONLY a short instruction and a tappable product poll.
+  // Do not send a list of descriptions or multiple product photos here.
+  if (reply.productChoices?.length) {
+    const mode = (process.env.BRAND_BUTTON_MODE ?? 'off').trim().toLowerCase()
+    if (mode === 'poll') {
+      await socket.sendMessage(jid, { text: reply.text })
+      try {
+        await sendProductPoll(socket, jid, reply.productChoices, !!reply.productHasMore)
+        return
+      } catch (error) {
+        console.warn('[THi Bot] Product poll failed. Falling back to names only:', error)
+      }
+    }
+    const choices = reply.productChoices.map((p, i) => `${i + 1}. ${p.label}`).join('\n')
+    await socket.sendMessage(jid, {
+      text: `🛍️ *Choose a product:*\n\n${choices}\n\n` +
+        'Reply with a number to view ONLY that product’s photo and details.' +
+        (reply.productHasMore ? '\nType *more* for more products.' : '')
+    })
+    return
+  }
+
   if (reply.productImages?.length) {
     await socket.sendMessage(jid, { text: reply.text })
     if (process.env.SEND_PRODUCT_PREVIEW_IMAGES !== 'false') {
@@ -101,7 +124,9 @@ export async function handleIncomingMessage(socket: WASocket, message: WAMessage
 
   const onChoice = async (chatJid: string, choice: string): Promise<void> => {
     if (!isAllowed(chatJid)) return
-    const answer = await replyFor(chatJid, choice === 'menu' ? 'menu' : `brand:${choice}`)
+    const action = choice === 'menu' || choice === 'more' || choice.startsWith('product:')
+      ? choice : `brand:${choice}`
+    const answer = await replyFor(chatJid, action)
     await sendBotReply(socket, chatJid, answer)
   }
 
