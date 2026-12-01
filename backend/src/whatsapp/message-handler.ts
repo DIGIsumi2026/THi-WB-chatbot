@@ -1,7 +1,11 @@
 import type { WASocket, WAMessage } from '@whiskeysockets/baileys'
 import { config } from '../config/env.js'
 import { replyFor } from '../chatbot/router.js'
-import { sendExperimentalBrandButtons } from './brand-buttons.js'
+import {
+  handleRawBrandPollVote,
+  registerBrandPollVoteHandler,
+  sendBrandPoll
+} from './brand-polls.js'
 
 const processedMessageIds = new Set<string>()
 
@@ -27,50 +31,44 @@ function textFromMessage(message: WAMessage): string | null {
 }
 
 function isAllowed(jid: string): boolean {
-  if (!config.allowedContacts.length) return false // Safe default: don't reply to arbitrary personal chats.
+  if (!config.allowedContacts.length) return false
   const value = jid.toLowerCase()
-  const localPart = value.split('@')[0].replace(/\D/g,'')
+  const localPart = value.split('@')[0].replace(/\D/g, '')
   return config.allowedContacts.some(item => {
     const allowed = item.replace(/\D/g, '')
     return value === item || (allowed.length >= 8 && localPart === allowed)
   })
 }
 
-export async function handleIncomingMessage(socket: WASocket, message: WAMessage): Promise<void> {
-  const jid = message.key.remoteJid
-  if (!jid || message.key.fromMe) return
-  if (jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return
-  if (!message.message) return
-  const text = textFromMessage(message)
-  if (!text?.trim()) return
-
-  if (!isAllowed(jid)) {
-    // The identifier may end in @s.whatsapp.net or @lid; include its full value in BOT_ALLOWED_CONTACTS.
-    console.log(`[THi Bot] Ignored non-allowlisted chat (${jid}). Add this JID to BOT_ALLOWED_CONTACTS only if it is a test account.`)
-    return
-  }
-
-  const messageId = `${jid}:${message.key.id ?? ''}`
-  if (processedMessageIds.has(messageId)) return
-  processedMessageIds.add(messageId)
-  if (processedMessageIds.size > 2000) processedMessageIds.clear()
-
-  const reply = await replyFor(jid, text)
+async function sendBotReply(
+  socket: WASocket,
+  jid: string,
+  reply: Awaited<ReturnType<typeof replyFor>>
+): Promise<void> {
   if (reply.brandChoices?.length) {
-    // Always send readable text as a fallback; experimental buttons follow it.
-    await socket.sendMessage(jid, { text: reply.text })
-    if ((process.env.BRAND_BUTTON_MODE ?? 'experimental').toLowerCase() !== 'off') {
+    const mode = (process.env.BRAND_BUTTON_MODE ?? 'off').trim().toLowerCase()
+    const intro = mode === 'poll'
+      ? reply.text.replace(
+          'Tap a brand button, type the brand name, or reply with the number.',
+          'Tap the brand name in the poll below. You do not need to press View votes. Or reply with the brand name/number.'
+        )
+      : reply.text.replace(
+          'Tap a brand button, type the brand name, or reply with the number.',
+          'Reply with the brand name or number.'
+        )
+    await socket.sendMessage(jid, { text: intro })
+    if (mode === 'poll') {
       try {
-        await sendExperimentalBrandButtons(socket, jid, reply.brandChoices)
+        await sendBrandPoll(socket, jid, reply.brandChoices)
       } catch (error) {
-        console.warn('[Brand buttons unavailable; text menu remains usable]', error)
+        console.error('[THi Bot] Brand poll failed; text selection still works:', error)
       }
     }
     return
   }
+
   if (reply.productImages?.length) {
     await socket.sendMessage(jid, { text: reply.text })
-    // Bounded to 5 per page. Optional env flag to disable media previews.
     if (process.env.SEND_PRODUCT_PREVIEW_IMAGES !== 'false') {
       for (const product of reply.productImages.slice(0, 5)) {
         try {
@@ -78,7 +76,7 @@ export async function handleIncomingMessage(socket: WASocket, message: WAMessage
             image: { url: product.imageUrl }, caption: product.caption
           })
         } catch (error) {
-          console.warn('[Product preview image failed]', error)
+          console.warn('[THi Bot] Product preview image failed:', error)
         }
       }
     }
@@ -89,8 +87,37 @@ export async function handleIncomingMessage(socket: WASocket, message: WAMessage
       await socket.sendMessage(jid, { image: { url: reply.imageUrl }, caption: reply.text })
       return
     } catch (error) {
-      console.error('[Product image sending failed; falling back to text]', error)
+      console.warn('[THi Bot] Product image failed; sending text instead:', error)
     }
   }
   await socket.sendMessage(jid, { text: reply.text })
+}
+
+export async function handleIncomingMessage(socket: WASocket, message: WAMessage): Promise<void> {
+  const jid = message.key.remoteJid
+  if (!jid || message.key.fromMe) return
+  if (jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return
+  if (!message.message || !isAllowed(jid)) return
+
+  const onChoice = async (chatJid: string, choice: string): Promise<void> => {
+    if (!isAllowed(chatJid)) return
+    const answer = await replyFor(chatJid, choice === 'menu' ? 'menu' : `brand:${choice}`)
+    await sendBotReply(socket, chatJid, answer)
+  }
+
+  // Register for decrypted votes, and also handle the raw encrypted vote
+  // that some Baileys 7 RC releases deliver in messages.upsert instead.
+  registerBrandPollVoteHandler(socket, onChoice)
+  const wasPollVote = await handleRawBrandPollVote(socket, message, onChoice)
+  if (wasPollVote) return
+
+  const text = textFromMessage(message)
+  if (!text?.trim()) return
+  const messageId = `${jid}:${message.key.id ?? ''}`
+  if (processedMessageIds.has(messageId)) return
+  processedMessageIds.add(messageId)
+  if (processedMessageIds.size > 2000) processedMessageIds.clear()
+
+  const reply = await replyFor(jid, text)
+  await sendBotReply(socket, jid, reply)
 }

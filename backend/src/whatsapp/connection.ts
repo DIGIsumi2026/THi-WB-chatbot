@@ -5,6 +5,7 @@ import qrcode from 'qrcode-terminal'
 import pino from 'pino'
 import { config } from '../config/env.js'
 import { handleIncomingMessage } from './message-handler.js'
+import { getStoredBrandPollMessage } from './brand-polls.js'
 
 const logger = pino({ level: config.logLevel })
 
@@ -61,7 +62,8 @@ export async function connectWhatsApp(): Promise<void> {
     version,
     logger,
     markOnlineOnConnect: false,
-    syncFullHistory: false
+    syncFullHistory: false,
+    getMessage: getStoredBrandPollMessage
   })
 
   let reconnectScheduled = false
