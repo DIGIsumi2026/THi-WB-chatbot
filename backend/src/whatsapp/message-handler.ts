@@ -1,13 +1,29 @@
 import type { WASocket, WAMessage } from '@whiskeysockets/baileys'
 import { config } from '../config/env.js'
 import { replyFor } from '../chatbot/router.js'
+import { sendExperimentalBrandButtons } from './brand-buttons.js'
 
 const processedMessageIds = new Set<string>()
 
 function textFromMessage(message: WAMessage): string | null {
   const first = message.message
   const content = first?.ephemeralMessage?.message ?? first?.viewOnceMessage?.message ?? first
-  return content?.conversation ?? content?.extendedTextMessage?.text ?? content?.imageMessage?.caption ?? null
+  const direct = content?.conversation ?? content?.extendedTextMessage?.text ?? content?.imageMessage?.caption
+  if (direct) return direct
+  const selectedButton = content?.buttonsResponseMessage?.selectedButtonId
+  if (selectedButton) return selectedButton
+  const selectedTemplate = content?.templateButtonReplyMessage?.selectedId
+  if (selectedTemplate) return selectedTemplate
+  const selectedRow = content?.listResponseMessage?.singleSelectReply?.selectedRowId
+  if (selectedRow) return selectedRow
+  const paramsJson = content?.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson
+  if (paramsJson) {
+    try {
+      const parsed = JSON.parse(paramsJson) as { id?: string; selectedId?: string }
+      return parsed.id ?? parsed.selectedId ?? null
+    } catch { return null }
+  }
+  return null
 }
 
 function isAllowed(jid: string): boolean {
@@ -40,6 +56,34 @@ export async function handleIncomingMessage(socket: WASocket, message: WAMessage
   if (processedMessageIds.size > 2000) processedMessageIds.clear()
 
   const reply = await replyFor(jid, text)
+  if (reply.brandChoices?.length) {
+    // Always send readable text as a fallback; experimental buttons follow it.
+    await socket.sendMessage(jid, { text: reply.text })
+    if (process.env.BRAND_BUTTON_MODE === 'experimental') {
+      try {
+        await sendExperimentalBrandButtons(socket, jid, reply.brandChoices)
+      } catch (error) {
+        console.warn('[Brand buttons unavailable; text menu remains usable]', error)
+      }
+    }
+    return
+  }
+  if (reply.productImages?.length) {
+    await socket.sendMessage(jid, { text: reply.text })
+    // Bounded to 5 per page. Optional env flag to disable media previews.
+    if (process.env.SEND_PRODUCT_PREVIEW_IMAGES !== 'false') {
+      for (const product of reply.productImages.slice(0, 5)) {
+        try {
+          await socket.sendMessage(jid, {
+            image: { url: product.imageUrl }, caption: product.caption
+          })
+        } catch (error) {
+          console.warn('[Product preview image failed]', error)
+        }
+      }
+    }
+    return
+  }
   if (reply.imageUrl) {
     try {
       await socket.sendMessage(jid, { image: { url: reply.imageUrl }, caption: reply.text })
