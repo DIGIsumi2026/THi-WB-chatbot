@@ -13,6 +13,7 @@ export type CategoryKind =
   | 'computer-gaming' | 'gaming-mouse' | 'mouse' | 'keyboard'
   | 'phone-audio' | 'headphones' | 'earbuds' | 'charger' | 'cable'
   | 'air-conditioner' | 'generator' | 'hdmi' | 'home-appliances'
+  | 'cable-connectivity' | 'power-ups'
 
 export interface CategoryInfo { kind: CategoryKind; title: string }
 export interface CategorizedProduct {
@@ -63,7 +64,7 @@ export function detectCategory(query: string): CategoryInfo | null {
   if (found(/\b(?:toasters?)\b/)) return yes('toaster', 'Toasters')
   if (found(/\b(?:breakfast|snack makers?)\b/)) return yes('breakfast', 'Breakfast & Snack Makers')
 
-  if (found(/\b(?:air conditioners?|air conditioning|inverter ac|ac units?)\b/))
+  if (found(/\b(?:air conditioners?|air conditioning|inverter ac|ac units?|ac)\b/))
     return yes('air-conditioner', 'Air Conditioners')
   if (found(/\b(?:fans?|cooling fans?|stand fans?|pedestal fans?)\b/))
     return yes('fan', 'Cooling Fans')
@@ -80,6 +81,13 @@ export function detectCategory(query: string): CategoryInfo | null {
   if (found(/\b(?:computer|pc accessories|game accessories|gaming accessories|gaming gear|gaming)\b/))
     return yes('computer-gaming', 'Computer & Gaming Accessories')
 
+  // Website additions from the THi comparison workbook (2026-12-01).
+  // Recognize the whole department BEFORE narrower HDMI/cable/UPS terms.
+  if (found(/\b(?:cables? (?:and )?connectivity|connectivity(?: products?| accessories?)?|hdmi (?:and )?connectivity|power strips?|extension (?:cords?|sockets?|boards?))\b/))
+    return yes('cable-connectivity', 'Cable & Connectivity')
+  if (found(/\b(?:power and ups|power ups|ups and power|ups(?: systems?| units?)?|uninterruptible power suppl(?:y|ies)|power backup|backup power|power systems?)\b/))
+    return yes('power-ups', 'Power & UPS')
+
   if (found(/\b(?:earbuds?|earphones?|tws)\b/)) return yes('earbuds', 'Earbuds & Earphones')
   if (found(/\b(?:headphones?|headsets?)\b/)) return yes('headphones', 'Headphones & Headsets')
   if (found(/\b(?:chargers?|charging adapters?)\b/)) return yes('charger', 'Chargers')
@@ -87,9 +95,9 @@ export function detectCategory(query: string): CategoryInfo | null {
   if (found(/\b(?:phone accessories|mobile accessories|personal entertainment|audio accessories)\b/))
     return yes('phone-audio', 'Audio & Phone Accessories')
 
-  if (found(/\b(?:generators?|power generators?|power backup)\b/)) return yes('generator', 'Generators')
-  if (found(/\b(?:hdmi|connectivity|converters?|adaptors?|adapters?)\b/))
-    return yes('hdmi', 'HDMI & Connectivity')
+  if (found(/\b(?:generators?|power generators?)\b/)) return yes('generator', 'Generators')
+  if (found(/\b(?:hdmi|converters?|adaptors?|adapters?|splitters?|multiviewers?)\b/))
+    return yes('hdmi', 'HDMI Products')
   if (found(/\b(?:home appliances?|household appliances?)\b/))
     return yes('home-appliances', 'Home Appliances')
   return null
@@ -141,7 +149,19 @@ export function categoryMatches(info: CategoryInfo, p: CategorizedProduct, term 
     case 'cable': match = word(/\bcable\b/); break
     case 'air-conditioner': match = inCat('air conditioner') || word(/\b(?:air conditioner|air conditioning|inverter ac)\b/); break
     case 'generator': match = inCat('generator') || word(/\bgenerator\b/); break
-    case 'hdmi': match = inCat('connectivity') || word(/\b(?:hdmi|adapter|converter)\b/); break
+    // The broad website department includes HDMI equipment and power strips.
+    case 'cable-connectivity':
+      match = inCat('cable and connectivity') || inCat('cables and connectivity') ||
+        word(/\b(?:hdmi|cables?|adapters?|converters?|splitters?|extenders?|multiviewers?|power strips?|extension cords?)\b/)
+      break
+    // Website UPS products, and any future generator/power-backup records.
+    case 'power-ups':
+      match = inCat('power and ups') || inCat('uninterruptible') || inCat('generator') ||
+        word(/\b(?:ups|uninterruptible power supply|power backup|backup power|generators?)\b/)
+      break
+    case 'hdmi':
+      match = word(/\b(?:hdmi|multiviewers?)\b/)
+      break
     case 'home-appliances': match = inCat('kitchen') || inCat('breakfast') || inCat('beverage') || inCat('home maintenance') || inCat('personal care') || inCat('cooling fans') || inCat('air conditioner'); break
   }
   if (!match) return false

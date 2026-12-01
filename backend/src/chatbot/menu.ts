@@ -1,20 +1,30 @@
-export const MAIN_MENU = `Welcome to *THi — Tech Without Limits*!
+/** THi catalog menu: original PDF departments plus imported thi.lk departments. */
+export const MAIN_MENU = `👋 *Welcome to THi — Tech Without Limits!*
 
-What product can we help you find today? 😊
+🛍️ *Browse our product categories*
 
-🔊 Bluetooth speakers
-📺 Smart TVs
-🎮 Gaming accessories
-🍳 Air fryers and kitchen appliances
-🎧 Headphones and phone accessories
+📺 TVs & Home Entertainment
+☕ Beverage & Coffee Station
+🍳 Kitchen Cookware & Food Prep
+🥪 Breakfast & Snack Makers
+🌬️ Cooling Fans
+🧹 Home Maintenance & Garment Care
+💇 Personal Care
+🎮 Computer & Gaming Accessories
+🎧 Audio & Phone Accessories
 
-You can also type:
-• *showroom* — location and contact
-• *support* — warranty and technical support
-• *agent* — speak to our sales team
-• *menu* — display this help
+✨ *Additional website categories*
+❄️ Air Conditioners
+🔌 Cable & Connectivity
+🔋 Power & UPS
 
-🏬 *Showroom collection only.* We don't offer delivery.`
+*Type the category you're interested in.*
+The bot will show available brands first, then a product poll. Tap a product to see its photo and details.
+
+Examples: *Smart TVs*, *Air Conditioners*, *Cable & Connectivity*, *Power & UPS*, *Air Fryers*.
+Type *menu* to return here.
+
+🏬 *Showroom collection only. No delivery service.*`
 
 export const SHOWROOM_INFO = `📍 *THi Flagship Showroom*
 No 445, Sirimavo Bandaranike Mawatha,
