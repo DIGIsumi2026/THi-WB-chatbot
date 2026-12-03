@@ -1,5 +1,5 @@
 /** THi catalog menu: original PDF departments plus imported thi.lk departments. */
-export const MAIN_MENU = `👋 *Welcome to THi — Tech Without Limits!*
+export const MAIN_MENU = `*Welcome to THi — Tech Without Limits!*
 
 🛍️ *Browse our product categories*
 

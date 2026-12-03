@@ -274,7 +274,7 @@ export function createBotRouter(search: ProductSearch, options: RouterOptions = 
   return { replyFor }
 }
 
-// Live bot: Supabase-backed state and fresh product lookup.
+//supabase-backed state and fresh product lookup.
 export const { replyFor } = createBotRouter(searchProducts, {
   store: supabaseConversationStore,
   lookupProduct: getProductById,
