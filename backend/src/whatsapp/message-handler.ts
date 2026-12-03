@@ -2,6 +2,14 @@ import type { WASocket, WAMessage } from '@whiskeysockets/baileys'
 import { config } from '../config/env.js'
 import { replyFor } from '../chatbot/router.js'
 import {
+  isBotWakeCommand,
+  isBotStopCommand,
+  startBotSession,
+  stopBotSession,
+  touchBotSession,
+  isBotSessionActive
+} from '../chatbot/bot-session.js'
+import {
   handleRawBrandPollVote,
   registerBrandPollVoteHandler,
   sendBrandPoll,
@@ -124,10 +132,14 @@ export async function handleIncomingMessage(socket: WASocket, message: WAMessage
 
   const onChoice = async (chatJid: string, choice: string): Promise<void> => {
     if (!isAllowed(chatJid)) return
+    // A poll vote must never start a chatbot or override a human takeover.
+    if (!await touchBotSession(chatJid)) return
     const action = choice === 'menu' || choice === 'more' || choice.startsWith('product:')
       ? choice : `brand:${choice}`
     const answer = await replyFor(chatJid, action)
-    await sendBotReply(socket, chatJid, answer)
+    if (await isBotSessionActive(chatJid)) {
+      await sendBotReply(socket, chatJid, answer)
+    }
   }
 
   // Register for decrypted votes, and also handle the raw encrypted vote
@@ -143,6 +155,37 @@ export async function handleIncomingMessage(socket: WASocket, message: WAMessage
   processedMessageIds.add(messageId)
   if (processedMessageIds.size > 2000) processedMessageIds.clear()
 
-  const reply = await replyFor(jid, text)
-  await sendBotReply(socket, jid, reply)
+  try {
+    // Only the exact /bot command may start an inactive chatbot.
+    // A human-locked conversation cannot be restarted by the customer.
+    if (isBotWakeCommand(text)) {
+      if (!await startBotSession(jid)) return
+      const welcome = await replyFor(jid, 'menu')
+      if (await isBotSessionActive(jid)) {
+        await sendBotReply(socket, jid, welcome)
+      }
+      return
+    }
+
+    if (isBotStopCommand(text)) {
+      const stopped = await stopBotSession(jid)
+      if (stopped) {
+        await socket.sendMessage(jid, {
+          text: '✅ THi chatbot stopped. Our sales team can reply normally. Type */bot* whenever you want to browse products again.'
+        })
+      }
+      return
+    }
+
+    // "Hi", product questions and other messages remain completely silent
+    // unless the customer previously activated /bot for this conversation.
+    if (!await touchBotSession(jid)) return
+    const reply = await replyFor(jid, text)
+    if (await isBotSessionActive(jid)) {
+      await sendBotReply(socket, jid, reply)
+    }
+  } catch (error) {
+    // Fail closed: avoid sending unwanted automation while Supabase is down.
+    console.error('[THi Bot] Activation / message handling failed:', error)
+  }
 }
