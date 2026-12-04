@@ -140,7 +140,7 @@ function KpiCards() {
         );
       })}
     </section>
-  );
+  );1
 }
 
 function OverviewPreview() {

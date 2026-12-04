@@ -7,6 +7,10 @@ import { config } from '../config/env.js'
 import { handleIncomingMessage } from './message-handler.js'
 import { getStoredBrandPollMessage } from './brand-polls.js'
 
+//inbound logger 
+import {attachInboundDashboardLogger} from '../dashboard/inbound-logger.js'
+
+
 const logger = pino({ level: config.logLevel })
 
 let reconnectAttempts = 0
@@ -66,12 +70,17 @@ export async function connectWhatsApp(): Promise<void> {
     getMessage: getStoredBrandPollMessage
   })
 
+//web soket (inbound logger)
+//record customer messages
+attachInboundDashboardLogger(socket)
+
+
   let reconnectScheduled = false
 
   // save authentication credentials and key updates
   socket.ev.on('creds.update', saveCreds)
 
-  // 5. Monitor the WhatsApp connection.
+  // monitor the WhatsApp connection.
   socket.ev.on(
     'connection.update',
     ({ qr, connection, lastDisconnect }) => {
