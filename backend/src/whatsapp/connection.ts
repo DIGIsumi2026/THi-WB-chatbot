@@ -183,6 +183,22 @@ attachInboundDashboardLogger(socket)
     if (type !== 'notify') return
 
     for (const message of messages) {
+      
+    //confugire whatsapp to log incoming messages to the dashboard
+
+/*
+      if (!message.key.fromMe) {
+      console.log(
+      '📱 WhatsApp Incoming Contact ID:',
+       message.key.remoteJid
+      )
+
+      console.log(
+      '📞 Alternative Phone JID:',
+      message.key.remoteJidAlt ?? 'Not available'
+    )
+  }
+*/
       const jid = message.key.remoteJid
 
       if (!jid) continue
