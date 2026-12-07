@@ -2,17 +2,48 @@ import type { WASocket, WAMessage } from '@whiskeysockets/baileys'
 import { config } from '../config/env.js'
 import { getSupabase } from '../database/supabase.js'
 
-/*
- * monitor outgoing messages from the linked WhatsApp account.
+/**
+ * THi Dashboard - Step 3B.2: monitor outgoing messages from the linked WhatsApp account.
+ *
+ * IMPORTANT:
+ *  - Attach to the SAME socket as your existing chatbot, only once per socket.
+ *  - Keep attachInboundDashboardLogger(socket) from Step 3B.1.
+ *  - Do NOT install alongside attachDashboardBridge(socket) from the earlier full
+ *    dashboard package: it already wraps sendMessage and records outgoing messages.
+ *  - This version watches ONLY allowlisted test customers with existing inquiries.
+ *  - It does not send WhatsApp messages or modify the product /bot / poll handlers.
+ *
+ * A fromMe message is not automatically a human reply: the Node.js chatbot also
+ * sends fromMe messages. Locally sent message IDs are tagged before classification.
+ * Untagged recent outgoing messages are inferred to be from another linked device.
+ * This inference can be wrong after delayed sync or a restart; validate on phones.
  */
 
 const seenSockets = new WeakSet<WASocket>()
 const localBotIds = new Map<string, number>()
 const byChatQueue = new Map<string, Promise<void>>()
 const BOT_ID_CACHE_LIMIT = 5000
-const BOT_ECHO_GRACE_MS = 900
-const FRESH_MESSAGE_WINDOW_MS = 10 * 60_000
-let localSendsInProgress = 0
+const BOT_ECHO_GRACE_MS = 1100
+// Old history-sync echoes must not be interpreted as new human takeovers.
+const FRESH_MESSAGE_WINDOW_MS = 2 * 60_000
+const LOCAL_SEND_SETTLE_TIMEOUT_MS = 8000
+// Per-chat rather than global: Customer A's bot activity must never affect B.
+const localSendsByJid = new Map<string, number>()
+
+function changeLocalSends(jid: string, delta: number): void {
+  const next = (localSendsByJid.get(jid) ?? 0) + delta
+  if (next <= 0) localSendsByJid.delete(jid)
+  else localSendsByJid.set(jid, next)
+}
+
+/** Wait for an in-flight bot send in the SAME chat to expose its WhatsApp ID. */
+async function waitForLocalSends(jid: string): Promise<boolean> {
+  const until = Date.now() + LOCAL_SEND_SETTLE_TIMEOUT_MS
+  while ((localSendsByJid.get(jid) ?? 0) > 0 && Date.now() < until) {
+    await new Promise<void>(resolve => setTimeout(resolve, 100))
+  }
+  return (localSendsByJid.get(jid) ?? 0) === 0
+}
 
 function isValidPersonalJid(jid: string): boolean {
   return jid.endsWith('@lid') || jid.endsWith('@s.whatsapp.net')
@@ -173,7 +204,7 @@ async function applyHumanReply(customer: Customer, inquiry: NonNullable<Awaited<
   }
 }
 
-async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append'): Promise<void> {
+async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append', socketStartedAt: number): Promise<void> {
   if (!message.key.fromMe || !message.message || !message.key.id) return
   const jid = message.key.remoteJid
   if (!jid || !isValidPersonalJid(jid)) return
@@ -191,12 +222,22 @@ async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append'
   if (lookupError) throw lookupError
   if (already) return
 
-  // Delay briefly for locally generated bot sendMessage() to return its ID.
-  await new Promise(resolve => setTimeout(resolve, BOT_ECHO_GRACE_MS))
+  // Bot messages can echo via messages.upsert BEFORE sendMessage() resolves.
+  // Wait for local sends in this chat only, not sends to other customers.
+  const settled = await waitForLocalSends(jid)
+  if (settled) {
+    await new Promise<void>(resolve => setTimeout(resolve, BOT_ECHO_GRACE_MS))
+  }
   const isKnownBot = localBotIds.has(waId)
-  const fresh = isRecentlySent(message)
+  // Do not take over chats for messages sent before this socket was attached.
+  // Such messages can be delayed history-sync echoes from previous bot runs.
+  const msgDate = messageTime(message)
+  const fresh = isRecentlySent(message) && !!msgDate &&
+    msgDate.getTime() >= socketStartedAt - 5000
+  // Never assign a manual source when a local bot send is still unresolved.
+  // A stale or ambiguous echo must not lock a customer's bot session.
   const source = isKnownBot ? 'bot' :
-    (fresh && localSendsInProgress === 0 ? 'manual_phone' : 'outbound_unknown')
+    (fresh && settled ? 'manual_phone' : 'outbound_unknown')
 
   const date = messageTime(message)
   const when = date?.toISOString() ?? new Date().toISOString()
@@ -229,11 +270,11 @@ async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append'
   }
 }
 
-function queueOutgoing(message: WAMessage, type: 'notify' | 'append'): void {
+function queueOutgoing(message: WAMessage, type: 'notify' | 'append', socketStartedAt: number): void {
   const jid = message.key.remoteJid
   if (!message.key.fromMe || !jid || !isValidPersonalJid(jid)) return
   const previous = byChatQueue.get(jid) ?? Promise.resolve()
-  const next = previous.catch(() => undefined).then(() => recordOutgoing(message, type))
+  const next = previous.catch(() => undefined).then(() => recordOutgoing(message, type, socketStartedAt))
   byChatQueue.set(jid, next)
   void next.catch(error => {
     console.error('[THi Dashboard] Outbound logging failed:', error instanceof Error ? error.message : error)
@@ -250,30 +291,41 @@ export function attachOutboundDashboardLogger(socket: WASocket): void {
   }
   if (seenSockets.has(socket)) return
   seenSockets.add(socket)
+  const startedAt = Date.now()
 
-  // Step 3B.2 starts before dashboard manual replies are enabled, so all
-  // sendMessage() calls from this Node.js process belong to the chatbot.
-  // When adding dashboard replies later, replace this hook with source-aware
-  // message tagging (bot vs manual_dashboard) and remove this logger.
+  // Current backend: all locally sent WhatsApp messages are bot messages.
+  // Future dashboard manual replies MUST use explicit manual_dashboard tagging
+  // instead of this all-local-means-bot wrapper.
+  //
+  // Hook relayMessage first: Baileys generally calls it from sendMessage(),
+  // supplying messageId BEFORE the WhatsApp message is echoed to this device.
+  const originalRelay = socket.relayMessage.bind(socket)
+  socket.relayMessage = (async (...args: Parameters<WASocket['relayMessage']>) => {
+    const messageId = args[2]?.messageId
+    if (messageId) rememberBotMessage(messageId)
+    return originalRelay(...args)
+  }) as WASocket['relayMessage']
+
   const originalSend = socket.sendMessage.bind(socket)
   socket.sendMessage = (async (...args: Parameters<WASocket['sendMessage']>) => {
-    localSendsInProgress += 1
+    const jid = args[0]
+    if (jid) changeLocalSends(jid, 1)
     try {
       const sent = await originalSend(...args)
       if (sent?.key?.id) {
         rememberBotMessage(sent.key.id)
         // Record chatbot replies even if WhatsApp never echoes them back.
-        queueOutgoing(sent, 'notify')
+        queueOutgoing(sent, 'notify', startedAt)
       }
       return sent
     } finally {
-      localSendsInProgress -= 1
+      if (jid) changeLocalSends(jid, -1)
     }
   }) as WASocket['sendMessage']
 
   socket.ev.on('messages.upsert', ({ type, messages }) => {
     if (type !== 'notify' && type !== 'append') return
-    for (const message of messages) queueOutgoing(message, type)
+    for (const message of messages) queueOutgoing(message, type, startedAt)
   })
 
   console.log('[THi Dashboard] Outgoing observer enabled for allowlisted customers.')
