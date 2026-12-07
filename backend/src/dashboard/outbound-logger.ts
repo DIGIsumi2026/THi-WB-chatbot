@@ -1,0 +1,280 @@
+import type { WASocket, WAMessage } from '@whiskeysockets/baileys'
+import { config } from '../config/env.js'
+import { getSupabase } from '../database/supabase.js'
+
+/*
+ * monitor outgoing messages from the linked WhatsApp account.
+ */
+
+const seenSockets = new WeakSet<WASocket>()
+const localBotIds = new Map<string, number>()
+const byChatQueue = new Map<string, Promise<void>>()
+const BOT_ID_CACHE_LIMIT = 5000
+const BOT_ECHO_GRACE_MS = 900
+const FRESH_MESSAGE_WINDOW_MS = 10 * 60_000
+let localSendsInProgress = 0
+
+function isValidPersonalJid(jid: string): boolean {
+  return jid.endsWith('@lid') || jid.endsWith('@s.whatsapp.net')
+}
+
+function isAllowedContact(jid: string): boolean {
+  if (config.allowedContacts.length === 0) return false
+  const value = jid.trim().toLowerCase()
+  const digits = value.split('@')[0].replace(/\D/g, '')
+  return config.allowedContacts.some(raw => {
+    const allowed = raw.trim().toLowerCase()
+    const allowedDigits = allowed.split('@')[0].replace(/\D/g, '')
+    return value === allowed || (allowedDigits.length >= 8 && digits === allowedDigits)
+  })
+}
+
+function rememberBotMessage(id: string): void {
+  localBotIds.set(id, Date.now())
+  if (localBotIds.size > BOT_ID_CACHE_LIMIT) {
+    const oldest = localBotIds.keys().next().value
+    if (oldest) localBotIds.delete(oldest)
+  }
+}
+
+function messageTime(message: WAMessage): Date | null {
+  const seconds = Number(String(message.messageTimestamp ?? ''))
+  if (!Number.isFinite(seconds) || seconds <= 0) return null
+  const date = new Date(seconds * 1000)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function isRecentlySent(message: WAMessage): boolean {
+  const date = messageTime(message)
+  if (!date) return false
+  const age = Date.now() - date.getTime()
+  return age >= -60_000 && age <= FRESH_MESSAGE_WINDOW_MS
+}
+
+/** Avoid counting poll votes, edit/reaction events, and other protocol traffic. */
+function readOutgoingContent(message: WAMessage): { body: string; mediaType: string | null } | null {
+  const outer = message.message
+  const content = outer?.ephemeralMessage?.message ??
+    outer?.viewOnceMessage?.message ??
+    outer?.viewOnceMessageV2?.message ??
+    outer
+  if (!content) return null
+  if (content.protocolMessage || content.reactionMessage ||
+    content.pollCreationMessage || content.pollCreationMessageV3 ||
+    content.pollUpdateMessage ||
+    content.interactiveMessage || content.interactiveResponseMessage) return null
+
+  const text = (
+    content.conversation ??
+    content.extendedTextMessage?.text ??
+    content.imageMessage?.caption ??
+    content.videoMessage?.caption ??
+    content.documentMessage?.caption ??
+    ''
+  ).trim().slice(0, 3000)
+  const mediaType = content.imageMessage ? 'image' :
+    content.videoMessage ? 'video' :
+    content.documentMessage ? 'document' :
+    content.audioMessage ? 'audio' :
+    content.stickerMessage ? 'sticker' : null
+  if (!text && !mediaType) return null
+  return { body: text || `[${mediaType}]`, mediaType }
+}
+
+function phoneFromJid(jid: string | null | undefined): string | null {
+  if (!jid) return null
+  const found = /^(\d{7,15})(?::\d+)?@s\.whatsapp\.net$/.exec(jid)
+  return found ? `+${found[1]}` : null
+}
+
+type Customer = { id: string; jid: string }
+type MessageWithAlternate = WAMessage['key'] & { senderPn?: string | null }
+
+/** Match only a customer already created by Step 3B.1, never invent a phone from a LID. */
+async function findExistingCustomer(message: WAMessage): Promise<Customer | null> {
+  const jid = message.key.remoteJid
+  if (!jid || !isValidPersonalJid(jid)) return null
+  const key = message.key as MessageWithAlternate
+  const candidates = [jid, key.remoteJidAlt, key.senderPn]
+    .filter((v): v is string => typeof v === 'string' && isValidPersonalJid(v))
+  const db = getSupabase()
+
+  for (const candidate of new Set(candidates)) {
+    const { data, error } = await db.from('thi_customers')
+      .select('id,jid').eq('jid', candidate).maybeSingle()
+    if (error) throw error
+    if (data && isAllowedContact(data.jid)) return data as Customer
+  }
+
+  // If the phone was previously verified (Step 3B.1), it can join an incoming
+  // @lid conversation to an outgoing phone-JID event. Never match by LID digits.
+  const phone = candidates.map(phoneFromJid).find(Boolean)
+  if (!phone) return null
+  const { data, error } = await db.from('thi_customers')
+    .select('id,jid').eq('phone', phone).limit(2)
+  if (error) throw error
+  if (data?.length === 1 && isAllowedContact(data[0].jid)) {
+    return data[0] as Customer
+  }
+  return null
+}
+
+async function getOpenInquiry(customerId: string) {
+  const { data, error } = await getSupabase().from('thi_inquiries')
+    .select('id,status,started_at,last_message_at,first_human_reply_at,last_human_reply_at')
+    .eq('customer_id', customerId)
+    .neq('status', 'resolved')
+    .order('started_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error) throw error
+  return data
+}
+
+function newestIso(a: string | null | undefined, b: string): string {
+  return a && Date.parse(a) > Date.parse(b) ? a : b
+}
+
+/** Update the sales-response fields only for a probable manual phone reply. */
+async function applyHumanReply(customer: Customer, inquiry: NonNullable<Awaited<ReturnType<typeof getOpenInquiry>>>, when: string): Promise<void> {
+  const db = getSupabase()
+  const now = new Date().toISOString()
+
+  // A synced reply to an older, already resolved inquiry must not seize a newer bot session.
+  if (Date.parse(when) < Date.parse(inquiry.started_at)) return
+
+  // The /bot session table already has a human-controlled mode. Acquire it
+  // BEFORE updating the dashboard status, so new bot replies fail closed.
+  const { error: lockError } = await db.from('thi_bot_sessions').upsert({
+    jid: customer.jid,
+    mode: 'human_active',
+    expires_at: null,
+    updated_at: now
+  }, { onConflict: 'jid' })
+  if (lockError) throw lockError
+
+  const first = inquiry.first_human_reply_at || when
+  const { error: inquiryError } = await db.from('thi_inquiries').update({
+    status: 'human_active',
+    first_human_reply_at: first,
+    last_human_reply_at: newestIso(inquiry.last_human_reply_at, when),
+    last_message_at: newestIso(inquiry.last_message_at, when),
+    updated_at: now
+  }).eq('id', inquiry.id)
+  if (inquiryError) throw inquiryError
+
+  if (!inquiry.first_human_reply_at) {
+    const { error: eventError } = await db.from('thi_inquiry_events').insert({
+      inquiry_id: inquiry.id,
+      event_type: 'first_manual_phone_reply',
+      details: { whatsapp_at: when, source: 'linked_device' }
+    })
+    if (eventError) console.warn('[THi Dashboard] Could not save inquiry event:', eventError.message)
+  }
+}
+
+async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append'): Promise<void> {
+  if (!message.key.fromMe || !message.message || !message.key.id) return
+  const jid = message.key.remoteJid
+  if (!jid || !isValidPersonalJid(jid)) return
+  const details = readOutgoingContent(message)
+  if (!details) return
+  const customer = await findExistingCustomer(message)
+  if (!customer) return
+  const inquiry = await getOpenInquiry(customer.id)
+  if (!inquiry) return
+
+  const db = getSupabase()
+  const waId = message.key.id
+  const { data: already, error: lookupError } = await db.from('thi_whatsapp_messages')
+    .select('id').eq('chat_jid', customer.jid).eq('whatsapp_id', waId).maybeSingle()
+  if (lookupError) throw lookupError
+  if (already) return
+
+  // Delay briefly for locally generated bot sendMessage() to return its ID.
+  await new Promise(resolve => setTimeout(resolve, BOT_ECHO_GRACE_MS))
+  const isKnownBot = localBotIds.has(waId)
+  const fresh = isRecentlySent(message)
+  const source = isKnownBot ? 'bot' :
+    (fresh && localSendsInProgress === 0 ? 'manual_phone' : 'outbound_unknown')
+
+  const date = messageTime(message)
+  const when = date?.toISOString() ?? new Date().toISOString()
+  const { error: insertError } = await db.from('thi_whatsapp_messages').insert({
+    inquiry_id: inquiry.id,
+    customer_id: customer.id,
+    chat_jid: customer.jid,
+    whatsapp_id: waId,
+    direction: 'outbound',
+    source,
+    body: details.body,
+    media_type: details.mediaType,
+    whatsapp_at: when,
+    observed_at: new Date().toISOString(),
+    delivery_status: 'observed'
+  })
+  if (insertError?.code === '23505') return
+  if (insertError) throw insertError
+
+  if (source === 'manual_phone') {
+    await applyHumanReply(customer, inquiry, when)
+    console.log(`[THi Dashboard] Phone reply observed (${eventType}); human takeover applied.`)
+  } else {
+    const { error: statusError } = await db.from('thi_inquiries').update({
+      last_message_at: newestIso(inquiry.last_message_at, when),
+      updated_at: new Date().toISOString()
+    }).eq('id', inquiry.id)
+    if (statusError) throw statusError
+    console.log(`[THi Dashboard] Outgoing ${source} message observed.`)
+  }
+}
+
+function queueOutgoing(message: WAMessage, type: 'notify' | 'append'): void {
+  const jid = message.key.remoteJid
+  if (!message.key.fromMe || !jid || !isValidPersonalJid(jid)) return
+  const previous = byChatQueue.get(jid) ?? Promise.resolve()
+  const next = previous.catch(() => undefined).then(() => recordOutgoing(message, type))
+  byChatQueue.set(jid, next)
+  void next.catch(error => {
+    console.error('[THi Dashboard] Outbound logging failed:', error instanceof Error ? error.message : error)
+  }).finally(() => {
+    if (byChatQueue.get(jid) === next) byChatQueue.delete(jid)
+  })
+}
+
+/** Attach once to the existing QR-linked WhatsApp socket. */
+export function attachOutboundDashboardLogger(socket: WASocket): void {
+  if (process.env.THI_DASHBOARD_LOGGING_ENABLED !== 'true') {
+    console.log('[THi Dashboard] Outgoing logging disabled.')
+    return
+  }
+  if (seenSockets.has(socket)) return
+  seenSockets.add(socket)
+
+  // Step 3B.2 starts before dashboard manual replies are enabled, so all
+  // sendMessage() calls from this Node.js process belong to the chatbot.
+  // When adding dashboard replies later, replace this hook with source-aware
+  // message tagging (bot vs manual_dashboard) and remove this logger.
+  const originalSend = socket.sendMessage.bind(socket)
+  socket.sendMessage = (async (...args: Parameters<WASocket['sendMessage']>) => {
+    localSendsInProgress += 1
+    try {
+      const sent = await originalSend(...args)
+      if (sent?.key?.id) {
+        rememberBotMessage(sent.key.id)
+        // Record chatbot replies even if WhatsApp never echoes them back.
+        queueOutgoing(sent, 'notify')
+      }
+      return sent
+    } finally {
+      localSendsInProgress -= 1
+    }
+  }) as WASocket['sendMessage']
+
+  socket.ev.on('messages.upsert', ({ type, messages }) => {
+    if (type !== 'notify' && type !== 'append') return
+    for (const message of messages) queueOutgoing(message, type)
+  })
+
+  console.log('[THi Dashboard] Outgoing observer enabled for allowlisted customers.')
+}

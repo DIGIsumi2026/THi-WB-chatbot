@@ -6,6 +6,7 @@ import pino from 'pino'
 import { config } from '../config/env.js'
 import { handleIncomingMessage } from './message-handler.js'
 import { getStoredBrandPollMessage } from './brand-polls.js'
+import {attachOutboundDashboardLogger} from '../dashboard/outbound-logger.js'
 
 //inbound logger 
 import {attachInboundDashboardLogger} from '../dashboard/inbound-logger.js'
@@ -73,6 +74,8 @@ export async function connectWhatsApp(): Promise<void> {
 //web soket (inbound logger)
 //record customer messages
 attachInboundDashboardLogger(socket)
+//record outgoing messages
+attachOutboundDashboardLogger(socket)
 
 
   let reconnectScheduled = false
