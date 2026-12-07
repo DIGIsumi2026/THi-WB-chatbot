@@ -1,0 +1,32 @@
+
+export type DashboardStats = {
+  today: number;
+  total: number;
+  pending: number;
+  uniqueCustomers: number;
+  averageHumanSeconds: number | null;
+  slaPercent: number | null;
+
+  daily: Array<{
+    date: string;
+    label: string;
+    count: number;
+  }>;
+
+  status: {
+    bot: number;
+    human: number;
+    pending: number;
+    resolved: number;
+  };
+
+  pendingItems: Array<{
+    id: string;
+    name: string;
+    product: string;
+    startedAt: string;
+    status: string;
+  }>;
+
+  refreshedAt: string;
+};

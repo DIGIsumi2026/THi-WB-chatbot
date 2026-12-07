@@ -1,5 +1,5 @@
-import DashboardStep2 from "../components/Dashboard";
+import DashboardAccess from "../components/DashboardAccess";
 
 export default function HomePage() {
-  return <DashboardStep2 />;
+  return <DashboardAccess />;
 }
