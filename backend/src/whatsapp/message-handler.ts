@@ -132,7 +132,7 @@ export async function handleIncomingMessage(socket: WASocket, message: WAMessage
 
   const onChoice = async (chatJid: string, choice: string): Promise<void> => {
     if (!isAllowed(chatJid)) return
-    // A poll vote must never start a chatbot or override a human takeover.
+    // Poll votes are only accepted while this customer's /bot session is active.
     if (!await touchBotSession(chatJid)) return
     const action = choice === 'menu' || choice === 'more' || choice.startsWith('product:')
       ? choice : `brand:${choice}`
@@ -156,8 +156,8 @@ export async function handleIncomingMessage(socket: WASocket, message: WAMessage
   if (processedMessageIds.size > 2000) processedMessageIds.clear()
 
   try {
-    // Only the exact /bot command may start an inactive chatbot.
-    // A human-locked conversation cannot be restarted by the customer.
+    // /bot explicitly switches THIS customer from human to bot mode.
+    // Sales may continue helping other customers independently.
     if (isBotWakeCommand(text)) {
       if (!await startBotSession(jid)) return
       const welcome = await replyFor(jid, 'menu')
@@ -171,7 +171,7 @@ export async function handleIncomingMessage(socket: WASocket, message: WAMessage
       const stopped = await stopBotSession(jid)
       if (stopped) {
         await socket.sendMessage(jid, {
-          text: '✅ THi chatbot stopped. Our sales team can reply normally. Type */bot* whenever you want to browse products again.'
+          text: '✅ THi chatbot stopped. Your conversation is now waiting for our sales team. Type */bot* whenever you want to browse products again.'
         })
       }
       return

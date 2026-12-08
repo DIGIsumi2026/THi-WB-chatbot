@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { createClient, type Session } from '@supabase/supabase-js'
-import type { DashboardStats } from '../app/lib/dashboard-types'
+import DashboardStep2 from './DashboardStep2'
+import type { DashboardStats } from '../../admin/app/lib/dashboard-types'
 import styles from './DashboardAccess.module.css'
-import DashboardStep2 from './DashboardStep2';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL
 const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
@@ -53,11 +53,13 @@ export default function DashboardAccess() {
   useEffect(() => {
     if (!session) return
     void refresh(session.access_token)
+    // Refresh only while visible; no duplicate polling from background tabs.
     const interval = setInterval(() => {
+      if (document.visibilityState !== 'visible') return
       void supabase?.auth.getSession().then(({data}) => {
         if (data.session) void refresh(data.session.access_token)
       })
-    }, 60000)
+    }, 30000)
     return () => clearInterval(interval)
   }, [session, refresh])
 

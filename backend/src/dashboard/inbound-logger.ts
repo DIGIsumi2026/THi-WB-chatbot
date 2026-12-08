@@ -2,8 +2,14 @@ import type { WASocket, WAMessage } from '@whiskeysockets/baileys'
 import { config } from '../config/env.js'
 import { getSupabase } from '../database/supabase.js'
 
-/*
-  inbound customer-message logger (test-contact)
+/**
+ * Step 3B.1 — inbound customer-message logger (test-contact only).
+ *
+ * Additive Baileys listener: does NOT reply, update bot sessions, observe
+ * outgoing messages, or interfere with the product/brand poll handlers.
+ *
+ * Requires public.thi_customers, public.thi_inquiries and
+ * public.thi_whatsapp_messages from migration 005_sales_dashboard.sql.
  */
 const attachedSockets = new WeakSet<WASocket>()
 const pendingByJid = new Map<string, Promise<void>>()
@@ -53,7 +59,7 @@ function extractContent(message: WAMessage): { body: string; mediaType: string |
     content.documentMessage ? 'document' :
     content.stickerMessage ? 'sticker' : null
 
-  // do not log empty/system events as customer inquiries
+  // Do not log empty/system events as customer inquiries.
   if (!body && !mediaType) return null
   return { body: body || `[${mediaType}]`, mediaType }
 }
@@ -65,8 +71,10 @@ function messageTimestamp(message: WAMessage): string {
     : new Date().toISOString()
 }
 
-/*
-  WhatsApp LIDs (123@lid) are private identifiers (not phonr numbers)
+/**
+ * WhatsApp LIDs (123@lid) are private identifiers, NOT phone numbers.
+ * Only accept a WhatsApp PN JID (e.g. 9477...@s.whatsapp.net).
+ * Never strip the digits from an @lid or invent a phone number.
  */
 function phoneFromPnJid(candidate: unknown): string | null {
   if (typeof candidate !== 'string') return null
@@ -86,13 +94,13 @@ type LidLookupSocket = {
 async function resolveCustomerPhone(socket: WASocket, message: WAMessage, jid: string): Promise<string | null> {
   const key = message.key as MessageKeyWithPn
 
-  // direct message alternate JIDs and PN provided by modern Baileys versions
+  // Direct message alternate JIDs and PN provided by modern Baileys versions.
   for (const candidate of [jid, key.remoteJidAlt, key.senderPn]) {
     const phone = phoneFromPnJid(candidate)
     if (phone) return phone
   }
 
-  // baileys only knows a LID-to-phone mapping if WhatsApp provided it previously
+  // Baileys only knows a LID-to-phone mapping if WhatsApp provided it previously.
   if (!jid.endsWith('@lid')) return null
   try {
     const lidMapping = (socket as unknown as LidLookupSocket).signalRepository?.lidMapping
@@ -116,7 +124,7 @@ async function ensureCustomer(jid: string, pushName: string | null, phone: strin
   if (found) {
     const update: Record<string, string> = { last_seen_at: now }
     if (!found.display_name && pushName) update.display_name = pushName
-    // backfill previously NULL phone values. Never overwrite a number entered by staff
+    // Backfill previously NULL phone values. Never overwrite a number entered by staff.
     if (!found.phone && phone) update.phone = phone
     const { error } = await db.from('thi_customers').update(update).eq('id', found.id)
     if (error) throw error
@@ -129,7 +137,7 @@ async function ensureCustomer(jid: string, pushName: string | null, phone: strin
   }).select('id').single()
   if (!error && created) return created.id as string
 
-  //second event may have created the same customer concurrently
+  // A second event may have created the same customer concurrently.
   if (error?.code === '23505') {
     const { data: retry, error: retryError } = await db.from('thi_customers')
       .select('id').eq('jid', jid).single()
@@ -156,7 +164,7 @@ async function ensureInquiry(customerId: string, when: string): Promise<string> 
   }).select('id').single()
   if (!error && created) return created.id as string
 
-  // unique partial index: only one unresolved inquiry per customer
+  // Unique partial index: only one unresolved inquiry per customer.
   if (error?.code === '23505') {
     const { data: retry, error: retryError } = await db.from('thi_inquiries')
       .select('id').eq('customer_id', customerId).neq('status', 'resolved')
@@ -179,12 +187,12 @@ async function recordInbound(socket: WASocket, message: WAMessage): Promise<void
   const now = new Date().toISOString()
   const name = message.pushName?.trim().slice(0, 120) || null
   const phone = await resolveCustomerPhone(socket, message, jid)
-  // update customer before duplicate check, allowing a previously NULL phone
-  // to be filled if newer message metadata or mapping supplies it
+  // Update customer BEFORE duplicate check, allowing a previously NULL phone
+  // to be filled if newer message metadata or mapping supplies it.
   const customerId = await ensureCustomer(jid, name, phone)
 
   const db = getSupabase()
-  // Idempotent on WhatsApp message ID, including reconnects and duplicate events
+  // Idempotent on WhatsApp message ID, including reconnects and duplicate events.
   const { data: existing, error: checkError } = await db.from('thi_whatsapp_messages')
     .select('id').eq('chat_jid', jid).eq('whatsapp_id', waId).maybeSingle()
   if (checkError) throw checkError
@@ -205,17 +213,19 @@ async function recordInbound(socket: WASocket, message: WAMessage): Promise<void
     observed_at: now,
     delivery_status: 'observed'
   })
-  if (insertError?.code === '23505') return //same WhatsApp message already logged
+  if (insertError?.code === '23505') return // Same WhatsApp message already logged.
   if (insertError) throw insertError
 
-  // logging an inbound message does NOT mark it as human-pending or activate /bot
-  // the later inquiry-management stage will determine ownership and SLA status
-  const { error: updateError } = await db.from('thi_inquiries').update({
-    last_message_at: when,
-    last_customer_message_at: when,
-    updated_at: now
-  }).eq('id', inquiryId)
-  if (updateError) throw updateError
+  // Update human-pending status according to THIS customer's current mode.
+  // Bot browsing is not counted as a pending human reply; normal human-chat
+  // messages reopen pending status until sales responds.
+  const { error: updateError } = await db.rpc('thi_note_inbound_for_dashboard', {
+    p_jid: jid,
+    p_inquiry_id: inquiryId,
+    p_at: when,
+    p_text: content.body
+  })
+  if (updateError) throw new Error(`Could not update inquiry ownership: ${updateError.message}`)
 
   console.log('[THi Dashboard] Inbound message saved to Supabase:', waId)
 }
@@ -234,8 +244,10 @@ function schedule(socket: WASocket, message: WAMessage): void {
   })
 }
 
-/*
-  contact metadata handler 
+/**
+ * When WhatsApp sends a contact update with both LID and PN identifiers,
+ * populate the phone field for an already-known customer. Do not create
+ * customers or inquiries from contact metadata alone.
  */
 type ContactWithPhone = { id?: string | null; lid?: string | null; phoneNumber?: string | null }
 async function backfillPhoneFromContact(contact: ContactWithPhone): Promise<void> {
@@ -257,8 +269,10 @@ async function backfillPhoneFromContact(contact: ContactWithPhone): Promise<void
   if (error) throw error
 }
 
-/*
-  attempt to fill previously NULL phone values after reconnect
+/**
+ * Attempt to fill previously NULL phone values after reconnect.
+ * This only checks allowed test LIDs and only uses mappings already known
+ * to Baileys; it never tries to guess or reverse a WhatsApp LID.
  */
 async function backfillKnownTestPhones(socket: WASocket): Promise<void> {
   const lidMapping = (socket as unknown as LidLookupSocket).signalRepository?.lidMapping
@@ -279,7 +293,7 @@ async function backfillKnownTestPhones(socket: WASocket): Promise<void> {
   }
 }
 
-// call once on the existing socket immediately after makeWASocket(). */
+/** Call once on the existing socket immediately after makeWASocket(). */
 export function attachInboundDashboardLogger(socket: WASocket): void {
   if (process.env.THI_DASHBOARD_LOGGING_ENABLED !== 'true') {
     console.log('[THi Dashboard] Inbound logging disabled (test mode).')
@@ -289,11 +303,11 @@ export function attachInboundDashboardLogger(socket: WASocket): void {
   attachedSockets.add(socket)
 
   socket.ev.on('messages.upsert', ({ type, messages }) => {
-    if (type !== 'notify') return // no historical backfill or inflated counts
+    if (type !== 'notify') return // No historical backfill or inflated counts.
     for (const message of messages) schedule(socket, message)
   })
 
-  // some versions provide the phone number later via contact synchronization
+  // Some versions provide the phone number later via contact synchronization.
   const handleContacts = (contacts: ContactWithPhone[]) => {
     for (const contact of contacts) {
       void backfillPhoneFromContact(contact).catch(error => {

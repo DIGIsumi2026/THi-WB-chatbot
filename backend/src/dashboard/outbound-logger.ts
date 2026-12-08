@@ -166,42 +166,24 @@ function newestIso(a: string | null | undefined, b: string): string {
   return a && Date.parse(a) > Date.parse(b) ? a : b
 }
 
-/** Update the sales-response fields only for a probable manual phone reply. */
-async function applyHumanReply(customer: Customer, inquiry: NonNullable<Awaited<ReturnType<typeof getOpenInquiry>>>, when: string): Promise<void> {
-  const db = getSupabase()
-  const now = new Date().toISOString()
-
-  // A synced reply to an older, already resolved inquiry must not seize a newer bot session.
-  if (Date.parse(when) < Date.parse(inquiry.started_at)) return
-
-  // The /bot session table already has a human-controlled mode. Acquire it
-  // BEFORE updating the dashboard status, so new bot replies fail closed.
-  const { error: lockError } = await db.from('thi_bot_sessions').upsert({
-    jid: customer.jid,
-    mode: 'human_active',
-    expires_at: null,
-    updated_at: now
-  }, { onConflict: 'jid' })
-  if (lockError) throw lockError
-
-  const first = inquiry.first_human_reply_at || when
-  const { error: inquiryError } = await db.from('thi_inquiries').update({
-    status: 'human_active',
-    first_human_reply_at: first,
-    last_human_reply_at: newestIso(inquiry.last_human_reply_at, when),
-    last_message_at: newestIso(inquiry.last_message_at, when),
-    updated_at: now
-  }).eq('id', inquiry.id)
-  if (inquiryError) throw inquiryError
-
-  if (!inquiry.first_human_reply_at) {
-    const { error: eventError } = await db.from('thi_inquiry_events').insert({
-      inquiry_id: inquiry.id,
-      event_type: 'first_manual_phone_reply',
-      details: { whatsapp_at: when, source: 'linked_device' }
-    })
-    if (eventError) console.warn('[THi Dashboard] Could not save inquiry event:', eventError.message)
-  }
+/**
+ * A phone reply updates SLA timestamps but MUST NOT cancel a customer's /bot.
+ * PostgreSQL performs ownership + inquiry updates together, per customer.
+ */
+async function applyHumanReply(
+  customer: Customer,
+  inquiry: NonNullable<Awaited<ReturnType<typeof getOpenInquiry>>>,
+  when: string
+): Promise<void> {
+  const { data, error } = await getSupabase().rpc('thi_note_manual_phone_reply', {
+    p_jid: customer.jid,
+    p_inquiry_id: inquiry.id,
+    p_at: when
+  })
+  if (error) throw new Error(`Manual reply status update failed: ${error.message}`)
+  console.log(data === true
+    ? '[THi Dashboard] Human reply recorded; sales controls this chat.'
+    : '[THi Dashboard] Human reply recorded; bot mode preserved or old sync ignored.')
 }
 
 async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append', socketStartedAt: number): Promise<void> {
@@ -218,9 +200,16 @@ async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append'
   const db = getSupabase()
   const waId = message.key.id
   const { data: already, error: lookupError } = await db.from('thi_whatsapp_messages')
-    .select('id').eq('chat_jid', customer.jid).eq('whatsapp_id', waId).maybeSingle()
+    .select('id,source').eq('chat_jid', customer.jid).eq('whatsapp_id', waId).maybeSingle()
   if (lookupError) throw lookupError
-  if (already) return
+  if (already) {
+    // If recording succeeded but the status RPC failed, a repeated sync event
+    // can safely retry the idempotent reply-state transition.
+    if (already.source === 'manual_phone') {
+      await applyHumanReply(customer, inquiry, messageTime(message)?.toISOString() ?? new Date().toISOString())
+    }
+    return
+  }
 
   // Bot messages can echo via messages.upsert BEFORE sendMessage() resolves.
   // Wait for local sends in this chat only, not sends to other customers.
@@ -259,7 +248,7 @@ async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append'
 
   if (source === 'manual_phone') {
     await applyHumanReply(customer, inquiry, when)
-    console.log(`[THi Dashboard] Phone reply observed (${eventType}); human takeover applied.`)
+    console.log(`[THi Dashboard] Phone reply observed (${eventType}); session mode checked.`)
   } else {
     const { error: statusError } = await db.from('thi_inquiries').update({
       last_message_at: newestIso(inquiry.last_message_at, when),

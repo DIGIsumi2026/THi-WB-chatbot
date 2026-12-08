@@ -51,10 +51,11 @@ export async function GET(request: Request) {
       db.from('thi_inquiries').select('started_at').gte('started_at', sevenStart).lt('started_at', endISO).order('started_at', { ascending: false }).limit(10000),
       db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'bot_active'),
       db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'human_active'),
-      db.from('thi_inquiries').select('id', { count: 'exact', head: true }).in('status', ['new','pending','assigned']),
+      db.from('thi_pending_sales_inquiries').select('id', { count: 'exact', head: true }),
       db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'resolved'),
-      db.from('thi_inquiries').select('id,status,product_interest,started_at,thi_customers(display_name,phone)')
-        .in('status', ['new','pending','assigned']).order('last_customer_message_at', { ascending: true, nullsFirst: false }).limit(8),
+      db.from('thi_pending_sales_inquiries')
+        .select('id,status,product_interest,started_at,requested_at,display_name,phone')
+        .order('requested_at', { ascending: true }).limit(8),
     ])
 
     const results = [summaryResult, dailyResult, botResult, humanResult, pendingResult, resolvedResult, pendingRows]
@@ -75,12 +76,12 @@ export async function GET(request: Request) {
     }
 
     const pendingItems: DashboardStats['pendingItems'] = (pendingRows.data ?? []).map(row => {
-      const customer = Array.isArray(row.thi_customers) ? row.thi_customers[0] : row.thi_customers
       return {
         id: row.id,
-        name: customer?.display_name || customer?.phone || 'Unknown customer',
+        name: row.display_name || row.phone || 'Unknown customer',
         product: row.product_interest || 'General inquiry',
-        startedAt: row.started_at,
+        // In the pending queue this means when the customer last waited for sales.
+        startedAt: row.requested_at || row.started_at,
         status: row.status,
       }
     })

@@ -25,8 +25,9 @@ export function isBotStopCommand(text: string): boolean {
 }
 
 /**
- * Atomic activation: the SQL function refuses to replace a human-controlled
- * conversation. If Supabase is unavailable, fail closed (do not auto-reply).
+ * Customers explicitly choose automation with /bot, even during a human chat.
+ * The SQL function also updates their open inquiry to bot_active atomically.
+ * If Supabase is unavailable, fail closed (do not auto-reply).
  */
 export async function startBotSession(jid: string): Promise<boolean> {
   const { data, error } = await getSupabase().rpc('thi_start_bot_session', {
@@ -64,14 +65,11 @@ export async function isBotSessionActive(jid: string): Promise<boolean> {
     new Date(data.expires_at).getTime() > Date.now()
 }
 
-/** End a chatbot session, but never release someone else's human lock. */
+/** /stop returns the customer to human service and marks their case pending. */
 export async function stopBotSession(jid: string): Promise<boolean> {
-  const { data, error } = await getSupabase().from(TABLE)
-    .update({ mode: 'idle', expires_at: null, updated_at: new Date().toISOString() })
-    .eq('jid', jid)
-    .eq('mode', 'bot_active')
-    .select('jid')
-    .maybeSingle()
-  if (error) throw new Error(`Cannot stop chatbot session: ${error.message}`)
-  return data !== null
+  const { data, error } = await getSupabase().rpc('thi_stop_bot_session', {
+    p_jid: jid
+  })
+  if (error) throw new Error(`Cannot switch to sales: ${error.message}`)
+  return data === true
 }
