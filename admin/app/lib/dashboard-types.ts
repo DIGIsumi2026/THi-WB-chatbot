@@ -23,6 +23,7 @@ export type DashboardStats = {
   pendingItems: Array<{
     id: string;
     name: string;
+    phone: string |null;
     product: string;
     startedAt: string;
     status: string;

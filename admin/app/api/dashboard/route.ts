@@ -94,8 +94,9 @@ export async function GET(request: Request) {
       return {
         id: row.id,
         name: row.display_name || row.phone || 'Unknown customer',
+        phone: row.phone?.trim() ||null,
         product: row.product_interest || 'General inquiry',
-        // In the pending queue this means when the customer last waited for sales.
+        //pending queue this means when the customer last waited for sales.
         startedAt: row.requested_at || row.started_at,
         status: row.status,
       }

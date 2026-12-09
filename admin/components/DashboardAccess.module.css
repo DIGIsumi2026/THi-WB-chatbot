@@ -1,72 +1,76 @@
 .center {
-    min-height:100vh;
-    display:grid;
-    place-items:center;
-    background:#f5f7fb;
-    color:#152238;
-    padding:24px;
-    font-family:Arial,sans-serif;
+  min-height:100vh;
+  display:grid;
+  place-items:center;
+  background:#f5f7fb;
+  color:#152238;
+  padding:24px;
+  font-family:Arial,sans-serif;
 }
 .signin {
-    width:min(420px,100%);
-    background:#fff;
-    border:1px solid #e0e8ec;
-    border-radius:18px;
-    padding:32px;
-    display:flex;
-    flex-direction:column;
-    gap:12px;
-    box-shadow:0 20px 55px rgba(10,31,49,.08);
+  width:min(420px,100%);
+  background:#fff;
+  border:1px solid #e0e8ec;
+  border-radius:18px;
+  padding:32px;
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+  box-shadow:0 20px 55px rgba(10,31,49,.08);
 }
 .signin h1 {
-    margin:0;color:#102735;
-    font-size:27px;
+  margin:0;
+  color:#102735;
+  font-size:27px;
 }
 .signin p {
-    margin:0 0 12px;
-    color:#607184;
-    font-size:13px;
+  margin:0 0 12px;
+  color:#607184;
+  font-size:13px;
 }
 .signin label {
-    font-size:13px;
-    font-weight:700;
+  font-size:13px;
+  font-weight:700;
 }
 .signin input {
-    border:1px solid #ccdae2;
-    border-radius:9px;
-    padding:12px;
-    font-size:14px;
+  border:1px solid #ccdae2;
+  border-radius:9px;
+  padding:12px;
+  font-size:14px;
 }
 .signin button,.toolbar button {
-    background:#098a4b;
-    color:#fff;
-    border:0;border-radius:9px;
-    padding:11px 15px;
-    font-weight:700;
-    cursor:pointer;
+  background:#098a4b;
+  color:#fff;
+  border:0;
+  border-radius:9px;
+  padding:11px 15px;
+  font-weight:700;
+  cursor:pointer;
 }
 .signin button:disabled,.toolbar button:disabled {
-    opacity:.55;
-    cursor:wait;
+  opacity:.55;
+  cursor:wait;
 }
 .error {
-    color:#af3131;
-    font-size:13px;
-    line-height:1.5;
+  color:#af3131;
+  font-size:13px;
+  line-height:1.5;
 }
 .toolbar {
-    position:relative;
-    z-index:60;
-    background:#dff6e9;
-    border-bottom:1px solid #afdac4;
-    padding:8px 18px;display:flex;
-    align-items:center;
-    justify-content:flex-end;
-    gap:15px;color:#105631;
-    font:600 12px Arial,sans-serif;
-    flex-wrap:wrap;
+  position:relative;
+  z-index:60;
+  background:#dff6e9;
+  border-bottom:1px solid #afdac4;
+  padding:8px 18px;
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  gap:15px;
+  color:#105631;
+  font:600 12px Arial,sans-serif;
+  flex-wrap:wrap;
 }
 .toolbar button {
-    font-size:12px;
-    padding:7px 11px;
+  font-size:12px;
+  padding:7px 11px;
 }
