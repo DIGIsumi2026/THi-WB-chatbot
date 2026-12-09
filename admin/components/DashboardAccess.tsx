@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { createClient, type Session } from '@supabase/supabase-js'
-import DashboardStep2 from './DashboardStep2'
+import Dashboard from './Dashboard'
 import type { DashboardStats } from '../../admin/app/lib/dashboard-types'
 import styles from './DashboardAccess.module.css'
 
@@ -99,7 +99,7 @@ export default function DashboardAccess() {
         <button onClick={()=>void refresh(session.access_token)} disabled={loading}>Refresh</button>
         <button onClick={()=>void supabase?.auth.signOut()}>Sign out</button>
       </div>
-      <DashboardStep2 liveData={data} isLoading={loading} />
+      <Dashboard liveData={data} isLoading={loading} />
     </>
   )
 }

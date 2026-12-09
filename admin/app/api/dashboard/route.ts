@@ -48,7 +48,9 @@ export async function GET(request: Request) {
 
     const [summaryResult, dailyResult, botResult, humanResult, pendingResult, resolvedResult, pendingRows] = await Promise.all([
       db.rpc('thi_dashboard_summary', { p_day_start: startISO, p_day_end: endISO }),
-      db.from('thi_inquiries').select('started_at').gte('started_at', sevenStart).lt('started_at', endISO).order('started_at', { ascending: false }).limit(10000),
+      // Aggregate customer message activity inside Postgres. This avoids the
+      // Supabase per-request row cap and counts reopened conversations today.
+      db.rpc('thi_inquiry_daily_activity', { p_start: sevenStart, p_end: endISO }),
       db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'bot_active'),
       db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'human_active'),
       db.from('thi_pending_sales_inquiries').select('id', { count: 'exact', head: true }),
@@ -63,16 +65,29 @@ export async function GET(request: Request) {
     if (firstError) throw new Error(firstError.message)
     const summary = (summaryResult.data ?? {}) as Record<string, unknown>
 
-    const daily: DashboardStats['daily'] = []
-    const dayCounts = new Map<string, number>()
-    for (const entry of dailyResult.data ?? []) {
-      const localDay = new Date(new Date(entry.started_at).getTime() + COLOMBO_OFFSET_MS).toISOString().slice(0,10)
-      dayCounts.set(localDay, (dayCounts.get(localDay) ?? 0) + 1)
+    // New cases and active inquiry conversations are different metrics.
+    // Count each inquiry once per Colombo calendar day if it has at least one
+    // inbound customer message, even when the case was opened days ago.
+    type DailyActivityRow = {
+      activity_date: string
+      inquiries: number | string
+      unique_customers: number | string
+      inbound_messages: number | string
     }
+    const activityRows = (dailyResult.data ?? []) as DailyActivityRow[]
+    const byDay = new Map(activityRows.map(row => [String(row.activity_date), row]))
+    const todayKey = new Date(start.getTime() + COLOMBO_OFFSET_MS).toISOString().slice(0, 10)
+    const todayActivity = byDay.get(todayKey)
+
+    const daily: DashboardStats['daily'] = []
     for (let i = 6; i >= 0; i--) {
       const day = new Date(start.getTime() + COLOMBO_OFFSET_MS - i * 86400000)
-      const key = day.toISOString().slice(0,10)
-      daily.push({ date: key, label: day.toLocaleDateString('en-GB',{weekday:'short',timeZone:'UTC'}), count: dayCounts.get(key) ?? 0 })
+      const key = day.toISOString().slice(0, 10)
+      daily.push({
+        date: key,
+        label: day.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }),
+        count: numberValue(byDay.get(key)?.inquiries),
+      })
     }
 
     const pendingItems: DashboardStats['pendingItems'] = (pendingRows.data ?? []).map(row => {
@@ -87,10 +102,10 @@ export async function GET(request: Request) {
     })
 
     const response: DashboardStats = {
-      today: numberValue(summary.today),
+      today: numberValue(todayActivity?.inquiries),
       total: numberValue(summary.total),
       pending: numberValue(summary.pending),
-      uniqueCustomers: numberValue(summary.unique_customers),
+      uniqueCustomers: numberValue(todayActivity?.unique_customers),
       averageHumanSeconds: summary.avg_human_seconds == null ? null : numberValue(summary.avg_human_seconds),
       slaPercent: summary.sla_percent == null ? null : numberValue(summary.sla_percent),
       daily,
