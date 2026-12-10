@@ -1,8 +1,9 @@
 import type { WASocket, WAMessage } from '@whiskeysockets/baileys'
 import { config } from '../config/env.js'
 import { getSupabase } from '../database/supabase.js'
+import { BOT_STOP_CONFIRMATION, LEGACY_BOT_STOP_CONFIRMATION } from '../whatsapp/bot-messages.js'
 
-/**
+/*
  * THi Dashboard - Step 3B.2: monitor outgoing messages from the linked WhatsApp account.
  *
  * IMPORTANT:
@@ -199,10 +200,21 @@ async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append'
 
   const db = getSupabase()
   const waId = message.key.id
+  const isStopConfirmation = details.mediaType === null &&
+    (details.body === BOT_STOP_CONFIRMATION || details.body === LEGACY_BOT_STOP_CONFIRMATION)
   const { data: already, error: lookupError } = await db.from('thi_whatsapp_messages')
     .select('id,source').eq('chat_jid', customer.jid).eq('whatsapp_id', waId).maybeSingle()
   if (lookupError) throw lookupError
   if (already) {
+    // A prior bot echo may have been saved before its local send was tagged.
+    // Correct the record and, critically, never run the manual-reply RPC for it.
+    if (isStopConfirmation && already.source !== 'bot') {
+      const { error: correctionError } = await db.from('thi_whatsapp_messages')
+        .update({ source: 'bot' }).eq('id', already.id)
+      if (correctionError) throw correctionError
+      console.warn('[THi Dashboard] Corrected /stop bot confirmation source. Review any older human reply metrics.')
+      return
+    }
     // If recording succeeded but the status RPC failed, a repeated sync event
     // can safely retry the idempotent reply-state transition.
     if (already.source === 'manual_phone') {
@@ -225,7 +237,7 @@ async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append'
     msgDate.getTime() >= socketStartedAt - 5000
   // Never assign a manual source when a local bot send is still unresolved.
   // A stale or ambiguous echo must not lock a customer's bot session.
-  const source = isKnownBot ? 'bot' :
+  const source = (isStopConfirmation || isKnownBot) ? 'bot' :
     (fresh && settled ? 'manual_phone' : 'outbound_unknown')
 
   const date = messageTime(message)

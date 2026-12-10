@@ -81,7 +81,7 @@ export function detectCategory(query: string): CategoryInfo | null {
   if (found(/\b(?:computer|pc accessories|game accessories|gaming accessories|gaming gear|gaming)\b/))
     return yes('computer-gaming', 'Computer & Gaming Accessories')
 
-  // Website additions from the THi comparison workbook (2026-12-01).
+  // Website additions from the THi comparison workbook (2026-12-01)
   // Recognize the whole department BEFORE narrower HDMI/cable/UPS terms.
   if (found(/\b(?:cables? (?:and )?connectivity|connectivity(?: products?| accessories?)?|hdmi (?:and )?connectivity|power strips?|extension (?:cords?|sockets?|boards?))\b/))
     return yes('cable-connectivity', 'Cable & Connectivity')
@@ -171,4 +171,4 @@ export function categoryMatches(info: CategoryInfo, p: CategorizedProduct, term 
     if (size && !new RegExp(`\\b${size[1]}\\s*(?:inch|inches|in)\\b`).test(hay)) return false
   }
   return true
-}
+};

@@ -1,5 +1,6 @@
 import type { WASocket, WAMessage } from '@whiskeysockets/baileys'
 import { config } from '../config/env.js'
+import { BOT_STOP_CONFIRMATION } from './bot-messages.js'
 import { replyFor } from '../chatbot/router.js'
 import {
   isBotWakeCommand,
@@ -171,7 +172,7 @@ export async function handleIncomingMessage(socket: WASocket, message: WAMessage
       const stopped = await stopBotSession(jid)
       if (stopped) {
         await socket.sendMessage(jid, {
-          text: '✅ THi chatbot stopped. Your conversation is now waiting for our sales team. Type */bot* whenever you want to browse products again.'
+          text: BOT_STOP_CONFIRMATION
         })
       }
       return
