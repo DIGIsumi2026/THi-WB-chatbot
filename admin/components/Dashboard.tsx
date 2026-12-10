@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import type { DashboardRange, DashboardStats } from "../app/lib/dashboard-types"
+import type { DashboardRange, DashboardStats } from "../app/lib/dashboard-types";
+import { motion, MotionConfig } from "motion/react";
 import type { LucideIcon } from "lucide-react";
 import {
-  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3,
-  CalendarDays, CheckCircle2, Clock3, Headphones, LayoutDashboard,
+  Activity, AlertCircle, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3,
+  CalendarDays, CheckCircle2, Clock3, Headphones, LayoutDashboard, LogOut,
   Menu, MessageCircle, MessagesSquare, Package, Settings2,
-  ShieldCheck, Timer, UsersRound, WifiOff, X, Send,
+  ShieldCheck, Timer, UsersRound, X, Send, RefreshCw,
 } from "lucide-react";
 import styles from "./Dashboard.module.css";
 
@@ -51,11 +52,12 @@ function shortChartDate(date: string): string {
     .format(new Date(`${date}T00:00:00Z`));
 }
 
-function Sidebar({ active, onSelect, mobileOpen, onClose }: {
+function Sidebar({ active, onSelect, mobileOpen, onClose, onSignOut }: {
   active: Section;
   onSelect: (section: Section) => void;
   mobileOpen: boolean;
   onClose: () => void;
+  onSignOut: () => void;
 }) {
   return (
     <>
@@ -81,20 +83,34 @@ function Sidebar({ active, onSelect, mobileOpen, onClose }: {
           })}
         </nav>
         <div className={styles.sidebarFooter}>
-          <div className={styles.profileAvatar}>A</div>
-          <div><strong>THi Admin</strong><small>Interface preview</small></div>
+          <div className={styles.profileRow}>
+            <div className={styles.profileAvatar}>A</div>
+            <div><strong>THi Admin</strong><small>Sales dashboard</small></div>
+          </div>
+          <motion.button type="button" className={styles.signOutButton} onClick={onSignOut}
+            whileHover={{ x: 3 }} whileTap={{ scale: 0.97 }}>
+            <LogOut size={17} aria-hidden="true" /> Sign out
+          </motion.button>
         </div>
       </aside>
     </>
   );
 }
 
-function Header({ title, onOpenNav }: { title: string; onOpenNav: () => void }) {
+function Header({ title, onOpenNav, onRefresh, refreshing }: {
+  title: string; onOpenNav: () => void; onRefresh: () => void; refreshing: boolean;
+}) {
   const [date, setDate] = useState("—");
   useEffect(() => {
-    setDate(new Intl.DateTimeFormat("en-GB", {
-      day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Colombo",
-    }).format(new Date()));
+    const format = new Intl.DateTimeFormat("en-GB", {
+      day: "2-digit", month: "short", year: "numeric",
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+      hour12: false, timeZone: "Asia/Colombo",
+    });
+    const update = () => setDate(format.format(new Date()));
+    update();
+    const clock = window.setInterval(update, 1000);
+    return () => window.clearInterval(clock);
   }, []);
 
   return (
@@ -110,9 +126,14 @@ function Header({ title, onOpenNav }: { title: string; onOpenNav: () => void }) 
         </div>
       </div>
       <div className={styles.headerActions}>
-        <span className={styles.dateChip}><CalendarDays size={17} /> {date}</span>
-        <span className={styles.demoChip}><WifiOff size={17} /> Read-only data</span>
+        <time className={styles.dateChip}><CalendarDays size={17} aria-hidden="true" /> {date} SL</time>
         <span className={styles.botChip}><Activity size={17} /> Bot trigger: /bot</span>
+        <motion.button type="button" className={styles.refreshButton} onClick={onRefresh}
+          whileHover={{ scale: 1.06 }} whileTap={{ scale: 0.92 }}
+          disabled={refreshing} aria-label={refreshing ? "Refreshing dashboard" : "Refresh dashboard"}
+          title="Refresh dashboard">
+          <RefreshCw size={18} className={refreshing ? styles.refreshSpinning : undefined} aria-hidden="true" />
+        </motion.button>
       </div>
     </header>
   );
@@ -132,10 +153,12 @@ function KpiCards({ liveData }: { liveData: DashboardStats | null }) {
   ] : metrics.map(m => ({...m,value:"—",detail:"Live data not loaded"}));
   return (
     <section className={styles.kpiGrid} aria-label="Dashboard summary, recorded data">
-      {cards.map((metric) => {
+      {cards.map((metric, index) => {
         const Icon = metric.icon;
         return (
-          <article key={metric.label} className={`${styles.kpiCard} ${styles[`tone_${metric.tone}`]}`}>
+          <motion.article key={metric.label} className={`${styles.kpiCard} ${styles[`tone_${metric.tone}`]}`}
+            initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.38, delay: index * 0.045, ease: 'easeOut' }}>
             <div className={styles.kpiHead}><Icon size={24} strokeWidth={2.15} /><span>{metric.label}</span></div>
             <div className={styles.kpiValue}>{metric.value}</div>
             <div className={styles.kpiDetail}>
@@ -143,7 +166,7 @@ function KpiCards({ liveData }: { liveData: DashboardStats | null }) {
               {metric.movement === "down" && <ArrowDownRight size={16} />}
               {metric.detail}
             </div>
-          </article>
+          </motion.article>
         );
       })}
     </section>
@@ -312,7 +335,7 @@ function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange, sel
   return (
     <>
       <KpiCards liveData={liveData} />
-      <div className={styles.analyticsGrid}>
+      <motion.div className={styles.analyticsGrid} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, delay: 0.15 }}>
         <section className={styles.panel}>
           <div className={`${styles.panelHeading} ${styles.chartHeading}`}>
             <h2><BarChart3 size={21} /> Daily Inquiries</h2>
@@ -375,8 +398,8 @@ function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange, sel
             </div>
           </div>
         </section>
-      </div>
-      <div className={styles.lowerGrid}>
+      </motion.div>
+      <motion.div className={styles.lowerGrid} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, delay: 0.23 }}>
         <section className={styles.panel}>
           <div className={styles.panelHeading}><h2><Clock3 size={21} /> Pending Sales Replies</h2><span className={styles.panelHint}>Longest waiting first</span></div>
           <div className={styles.tableScroll}>
@@ -409,18 +432,21 @@ function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange, sel
           </div>
         </section>
         <LiveConversation key={selectedInquiryId ?? 'empty'} inquiryId={selectedInquiryId} accessToken={accessToken} onSent={onSent} />
-      </div>
+      </motion.div>
     </>
   );
 }
 
-export default function DashboardStep2({ liveData, isLoading, range, onRangeChange, accessToken, onSent }: {
+export default function DashboardStep2({ liveData, isLoading, range, onRangeChange, accessToken, onSent, onRefresh, onSignOut, statusMessage }: {
   liveData: DashboardStats | null;
   isLoading?: boolean;
   range: DashboardRange;
   onRangeChange: (range: DashboardRange) => void;
   accessToken: string;
   onSent: () => void;
+  onRefresh: () => void;
+  onSignOut: () => void;
+  statusMessage?: string;
 }) {
   const [active, setActive] = useState<Section>("overview");
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -435,11 +461,15 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   const currentLabel = active === "overview" ? "Sales Overview" : navigation.find((x) => x.key === active)?.label || "Dashboard";
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className={styles.shell}>
-      <Sidebar active={active} onSelect={setActive} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
+      <Sidebar active={active} onSelect={setActive} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} onSignOut={onSignOut} />
       <main className={styles.main}>
-        <Header title={currentLabel} onOpenNav={() => setMobileOpen(true)} />
-        <div className={styles.demoNotice}><CheckCircle2 size={16} /> {isLoading ? "Updating read-only statistics..." : liveData ? `Live Supabase records · refreshed ${new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Colombo",hour:"2-digit",minute:"2-digit"}).format(new Date(liveData.refreshedAt))} SL time` : "No authorized data loaded. No sample statistics are shown."}</div>
+        <Header title={currentLabel} onOpenNav={() => setMobileOpen(true)} onRefresh={onRefresh} refreshing={!!isLoading} />
+        <div className={`${styles.demoNotice} ${statusMessage ? styles.noticeError : ''}`} role={statusMessage ? "alert" : "status"}>
+          {statusMessage ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
+          {statusMessage || (isLoading ? "Updating live statistics..." : liveData ? `Live Supabase records · refreshed ${new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Colombo",hour:"2-digit",minute:"2-digit"}).format(new Date(liveData.refreshedAt))} SL time` : "No authorized data loaded. No sample statistics are shown.")}
+        </div>
         {active === "overview" ? <OverviewPreview liveData={liveData} isLoading={isLoading} nowMs={nowMs} range={range} onRangeChange={onRangeChange} selectedInquiryId={selectedInquiryId} accessToken={accessToken} onOpenChat={setSelectedInquiryId} onSent={onSent} /> : (
           <section className={styles.emptyPage}>
             <div className={styles.emptyPageIcon}><ArrowRight size={28} /></div>
@@ -450,5 +480,6 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
         )}
       </main>
     </div>
+    </MotionConfig>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createClient, type Session } from '@supabase/supabase-js'
+import { Manrope } from 'next/font/google'
 import DashboardStep2 from './Dashboard'
 import type { DashboardRange, DashboardStats } from '../app/lib/dashboard-types'
 import styles from './DashboardAccess.module.css'
@@ -9,6 +10,7 @@ import styles from './DashboardAccess.module.css'
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL
 const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 const supabase = url && key ? createClient(url,key) : null
+const manrope = Manrope({ subsets: ['latin'], display: 'swap' })
 
 export default function DashboardAccess() {
   const [session, setSession] = useState<Session | null>(null)
@@ -90,10 +92,10 @@ export default function DashboardAccess() {
     setBusy(false)
   }
 
-  if (!url || !key) return <div className={styles.center}>Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in admin/.env.local, then restart Next.js.</div>
-  if (!ready) return <div className={styles.center}>Loading THi Dashboard…</div>
+  if (!url || !key) return <div className={`${styles.center} ${manrope.className}`}>Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in admin/.env.local, then restart Next.js.</div>
+  if (!ready) return <div className={`${styles.center} ${manrope.className}`}>Loading THi Dashboard…</div>
   if (!session) return (
-    <main className={styles.center}>
+    <main className={`${styles.center} ${manrope.className}`}>
       <form onSubmit={signIn} className={styles.signin}>
         <h1>THi Sales Dashboard</h1>
         <p>Authorized staff sign-in</p>
@@ -108,15 +110,11 @@ export default function DashboardAccess() {
   )
 
   return (
-    <>
-      <div className={styles.toolbar}>
-        <span>{loading ? 'Refreshing live data…' : data ? 'Live Supabase data' : 'Data unavailable'}</span>
-        {message && <span role="alert" className={styles.error}>{message}</span>}
-        <button onClick={()=>void refresh(session.access_token, range)} disabled={loading}>Refresh</button>
-        <button onClick={()=>void supabase?.auth.signOut()}>Sign out</button>
-      </div>
+    <div className={manrope.className}>
       <DashboardStep2 liveData={data} isLoading={loading} range={range} onRangeChange={changeRange}
-        accessToken={session.access_token} onSent={() => void refresh(session.access_token, range)} />
-    </>
+        accessToken={session.access_token} onSent={() => void refresh(session.access_token, range)}
+        onRefresh={() => void refresh(session.access_token, range)}
+        onSignOut={() => void supabase?.auth.signOut()} statusMessage={message} />
+    </div>
   )
 }
