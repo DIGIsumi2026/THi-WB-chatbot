@@ -56,7 +56,7 @@ export async function GET(request: Request) {
       db.from('thi_pending_sales_inquiries').select('id', { count: 'exact', head: true }),
       db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'resolved'),
       db.from('thi_pending_sales_inquiries')
-        .select('id,status,product_interest,started_at,requested_at,display_name,phone')
+        .select('id,status,product_interest,started_at,requested_at,display_name,phone,pending_message')
         .order('requested_at', { ascending: true }).limit(8),
     ])
 
@@ -93,10 +93,11 @@ export async function GET(request: Request) {
     const pendingItems: DashboardStats['pendingItems'] = (pendingRows.data ?? []).map(row => {
       return {
         id: row.id,
-        name: row.display_name || row.phone || 'Unknown customer',
-        phone: row.phone?.trim() ||null,
+        name: row.display_name?.trim() || 'Unknown customer',
+        phone: row.phone?.trim() || null,
         product: row.product_interest || 'General inquiry',
-        //pending queue this means when the customer last waited for sales.
+        pendingMessage: row.pending_message?.trim() || null,
+        // In the pending queue this means when the customer last waited for sales.
         startedAt: row.requested_at || row.started_at,
         status: row.status,
       }

@@ -1,9 +1,3 @@
-/**
- * THi category names are not a one-to-one match with product categories in the PDF.
- * In particular TVs, speakers and remotes share the same legacy category.
- * This module detects category inquiries and matches *actual product content*.
- * Brand choices are derived from active products, not from hardcoded brand names.
- */
 export type CategoryKind =
   | 'home-entertainment' | 'tv' | 'speaker' | 'remote'
   | 'beverage' | 'coffee' | 'kettle' | 'juicer'

@@ -3,22 +3,6 @@ import { config } from '../config/env.js'
 import { getSupabase } from '../database/supabase.js'
 import { BOT_STOP_CONFIRMATION, LEGACY_BOT_STOP_CONFIRMATION } from '../whatsapp/bot-messages.js'
 
-/*
- * THi Dashboard - Step 3B.2: monitor outgoing messages from the linked WhatsApp account.
- *
- * IMPORTANT:
- *  - Attach to the SAME socket as your existing chatbot, only once per socket.
- *  - Keep attachInboundDashboardLogger(socket) from Step 3B.1.
- *  - Do NOT install alongside attachDashboardBridge(socket) from the earlier full
- *    dashboard package: it already wraps sendMessage and records outgoing messages.
- *  - This version watches ONLY allowlisted test customers with existing inquiries.
- *  - It does not send WhatsApp messages or modify the product /bot / poll handlers.
- *
- * A fromMe message is not automatically a human reply: the Node.js chatbot also
- * sends fromMe messages. Locally sent message IDs are tagged before classification.
- * Untagged recent outgoing messages are inferred to be from another linked device.
- * This inference can be wrong after delayed sync or a restart; validate on phones.
- */
 
 const seenSockets = new WeakSet<WASocket>()
 const localBotIds = new Map<string, number>()

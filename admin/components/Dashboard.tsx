@@ -1,8 +1,8 @@
 "use client";
 
-import {useEffect, useState} from "react";
-import type {DashboardStats} from "../app/lib/dashboard-types";
-import type {LucideIcon} from "lucide-react";
+import { useEffect, useState } from "react";
+import type { DashboardStats } from "../app/lib/dashboard-types";
+import type { LucideIcon } from "lucide-react";
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3,
   CalendarDays, CheckCircle2, Clock3, Headphones, LayoutDashboard,
@@ -148,22 +148,14 @@ function KpiCards({ liveData }: { liveData: DashboardStats | null }) {
 }
 
 function whatsappContactUrl(phone: string | null): string | null {
-  if (!phone || phone.includes("@")) return null;
-
-  let digits = phone.trim().replace(/[\s()+.\-]/g, "");
+  if (!phone || phone.includes('@')) return null;
+  let digits = phone.trim().replace(/[\s()+.\-]/g, '');
   if (!/^\d+$/.test(digits)) return null;
-
-  // convert a Sri Lankan local mobile number to international format
-  if (digits.startsWith("0") && digits.length === 10) {
-    digits = `94${digits.slice(1)}`;
-  }
-
-  return /^[1-9]\d{7,14}$/.test(digits)
-    ? `https://wa.me/${digits}`
-    : null;
+  if (digits.startsWith('0') && digits.length === 10) digits = `94${digits.slice(1)}`;
+  return /^[1-9]\d{7,14}$/.test(digits) ? `https://wa.me/${digits}` : null;
 }
 
-function OverviewPreview({ liveData }: { liveData: DashboardStats | null }) {
+function OverviewPreview({ liveData, nowMs }: { liveData: DashboardStats | null; nowMs: number | null }) {
   const chart = liveData?.daily ?? dayLabels.map((label,i) => ({label, count: 0, date:String(i)}));
   const maxChart = Math.max(1, ...chart.map(x => x.count));
   const statuses = liveData?.status ?? {bot:0,human:0,pending:0,resolved:0};
@@ -208,72 +200,32 @@ function OverviewPreview({ liveData }: { liveData: DashboardStats | null }) {
       </div>
       <div className={styles.lowerGrid}>
         <section className={styles.panel}>
-          <div className={styles.panelHeading}><h2><Clock3 size={21} /> Pending Sales Replies</h2><span className={styles.panelHint}>Latest pending cases</span></div>
+          <div className={styles.panelHeading}><h2><Clock3 size={21} /> Pending Sales Replies</h2><span className={styles.panelHint}>Longest waiting first</span></div>
           <div className={styles.tableScroll}>
             <table className={styles.previewTable}>
-              <thead>
-                <tr>
-                <th>Customer</th>
-                <th>Contact number</th>
-                <th>Product interest</th>
-                <th>Waiting since (SL)</th>
-                <th>Status</th>
-                <th>Contact</th>
-                </tr>
-              </thead>
-            <tbody>
-          {pendingList.map((item) => {
-          const contactUrl = whatsappContactUrl(item.phone);
-
-          return (
-          <tr key={item.id}>
-          <td>
-            <span className={styles.customerAvatar}>
-              {item.name.slice(0, 1).toUpperCase()}
-            </span>
-            {item.name}
-          </td>
-          <td className={styles.customerPhone}>
-            {item.phone || "Number unavailable"}
-          </td>
-          <td>{item.product}</td>
-          <td className={styles.waiting}>
-          {new Intl.DateTimeFormat("en-GB", {
-            timeZone: "Asia/Colombo",
-            day: "2-digit",
-            month: "short",
-            hour: "2-digit",
-            minute: "2-digit",
-          }).format(new Date(item.startedAt))}
-        </td>
-        <td>
-          <span className={item.status === "new" ? styles.urgentTag : styles.pendingTag}>
-            {item.status}
-          </span>
-        </td>
-        <td>
-          {contactUrl ? (
-            <a
-              className={styles.contactLink}
-              href={contactUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={`Open WhatsApp chat with ${item.name}`}
-            >
-              <MessageCircle size={15} aria-hidden="true" />
-              Open chat
-            </a>
-          ) : (
-            <span className={styles.contactUnavailable}>—</span>
-          )}
-        </td>
-      </tr>
-    );
-  })}
-  {pendingList.length === 0 && (
-    <tr><td colSpan={6}>No pending inquiry records.</td></tr>
-  )}
-</tbody>
+              <thead><tr><th>Customer</th><th>Contact number</th><th>Pending message</th><th>Waiting since (SL)</th><th>Status</th><th>Contact</th></tr></thead>
+              <tbody>{pendingList.map((item) => {
+                const waitStarted = Date.parse(item.startedAt);
+                const urgent = nowMs !== null && Number.isFinite(waitStarted) && nowMs - waitStarted > 15 * 60_000;
+                const contactUrl = whatsappContactUrl(item.phone);
+                return (
+                  <tr key={item.id}>
+                    <td><span className={styles.customerAvatar}>{item.name.slice(0,1).toUpperCase()}</span>{item.name}</td>
+                    <td className={styles.customerPhone}>{item.phone || 'Number unavailable'}</td>
+                    <td className={styles.messageCell}>
+                      {item.product !== 'General inquiry' && <strong className={styles.productInterest}>{item.product}</strong>}
+                      <span className={styles.pendingMessage}>{item.pendingMessage || 'Customer message unavailable'}</span>
+                    </td>
+                    <td className={styles.waiting}>{new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Colombo',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(item.startedAt))}</td>
+                    <td><span className={urgent ? styles.urgentTag : styles.pendingTag}>{urgent ? 'Urgent' : 'Pending'}</span></td>
+                    <td>{contactUrl ? (
+                      <a className={styles.contactLink} href={contactUrl} target="_blank" rel="noopener noreferrer" aria-label={`Open WhatsApp chat with ${item.name}`}>
+                        <MessageCircle size={15} aria-hidden="true" /> Open chat
+                      </a>
+                    ) : <span className={styles.contactUnavailable}>—</span>}</td>
+                  </tr>
+                );
+              })}{pendingList.length===0 && <tr><td colSpan={6}>No pending inquiry records.</td></tr>}</tbody>
             </table>
           </div>
         </section>
@@ -293,6 +245,13 @@ function OverviewPreview({ liveData }: { liveData: DashboardStats | null }) {
 export default function DashboardStep2({ liveData, isLoading }: {liveData: DashboardStats | null; isLoading?: boolean}) {
   const [active, setActive] = useState<Section>("overview");
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [nowMs, setNowMs] = useState<number | null>(null);
+  useEffect(() => {
+    const updateClock = () => setNowMs(Date.now());
+    updateClock();
+    const timer = window.setInterval(updateClock, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const currentLabel = active === "overview" ? "Sales Overview" : navigation.find((x) => x.key === active)?.label || "Dashboard";
 
   return (
@@ -301,7 +260,7 @@ export default function DashboardStep2({ liveData, isLoading }: {liveData: Dashb
       <main className={styles.main}>
         <Header title={currentLabel} onOpenNav={() => setMobileOpen(true)} />
         <div className={styles.demoNotice}><CheckCircle2 size={16} /> {isLoading ? "Updating read-only statistics..." : liveData ? `Live Supabase records · refreshed ${new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Colombo",hour:"2-digit",minute:"2-digit"}).format(new Date(liveData.refreshedAt))} SL time` : "No authorized data loaded. No sample statistics are shown."}</div>
-        {active === "overview" ? <OverviewPreview liveData={liveData} /> : (
+        {active === "overview" ? <OverviewPreview liveData={liveData} nowMs={nowMs} /> : (
           <section className={styles.emptyPage}>
             <div className={styles.emptyPageIcon}><ArrowRight size={28} /></div>
             <h2>{currentLabel}</h2>

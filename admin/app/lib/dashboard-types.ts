@@ -25,6 +25,7 @@ export type DashboardStats = {
     name: string;
     phone: string |null;
     product: string;
+    pendingMessage: string | null;
     startedAt: string;
     status: string;
   }>;
