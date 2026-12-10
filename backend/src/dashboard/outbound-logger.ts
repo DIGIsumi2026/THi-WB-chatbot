@@ -1,11 +1,30 @@
 import type { WASocket, WAMessage } from '@whiskeysockets/baileys'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { config } from '../config/env.js'
 import { getSupabase } from '../database/supabase.js'
 import { BOT_STOP_CONFIRMATION, LEGACY_BOT_STOP_CONFIRMATION } from '../whatsapp/bot-messages.js'
 
+/**
+ * THi Dashboard - Step 3B.2: monitor outgoing messages from the linked WhatsApp account.
+ *
+ * IMPORTANT:
+ *  - Attach to the SAME socket as your existing chatbot, only once per socket.
+ *  - Keep attachInboundDashboardLogger(socket) from Step 3B.1.
+ *  - Do NOT install alongside attachDashboardBridge(socket) from the earlier full
+ *    dashboard package: it already wraps sendMessage and records outgoing messages.
+ *  - This version watches ONLY allowlisted test customers with existing inquiries.
+ *  - It does not send WhatsApp messages or modify the product /bot / poll handlers.
+ *
+ * A fromMe message is not automatically a human reply: the Node.js chatbot also
+ * sends fromMe messages. Locally sent message IDs are tagged before classification.
+ * Untagged recent outgoing messages are inferred to be from another linked device.
+ * This inference can be wrong after delayed sync or a restart; validate on phones.
+ */
 
 const seenSockets = new WeakSet<WASocket>()
 const localBotIds = new Map<string, number>()
+const dashboardSendContext = new AsyncLocalStorage<{agentId: string}>()
+const localDashboardIds = new Map<string, { agentId: string; at: number }>()
 const byChatQueue = new Map<string, Promise<void>>()
 const BOT_ID_CACHE_LIMIT = 5000
 const BOT_ECHO_GRACE_MS = 1100
@@ -51,6 +70,19 @@ function rememberBotMessage(id: string): void {
     const oldest = localBotIds.keys().next().value
     if (oldest) localBotIds.delete(oldest)
   }
+}
+
+function rememberDashboardMessage(id: string, agentId: string): void {
+  localDashboardIds.set(id, { agentId, at: Date.now() })
+  if (localDashboardIds.size > BOT_ID_CACHE_LIMIT) {
+    const oldest = localDashboardIds.keys().next().value
+    if (oldest) localDashboardIds.delete(oldest)
+  }
+}
+
+/** Use only from the authenticated local dashboard bridge. */
+export function sendDashboardText(socket: WASocket, jid: string, text: string, agentId: string) {
+  return dashboardSendContext.run({ agentId }, () => socket.sendMessage(jid, { text }))
 }
 
 function messageTime(message: WAMessage): Date | null {
@@ -158,13 +190,20 @@ function newestIso(a: string | null | undefined, b: string): string {
 async function applyHumanReply(
   customer: Customer,
   inquiry: NonNullable<Awaited<ReturnType<typeof getOpenInquiry>>>,
-  when: string
+  when: string,
+  source: 'manual_phone' | 'manual_dashboard',
+  agentId?: string | null
 ): Promise<void> {
-  const { data, error } = await getSupabase().rpc('thi_note_manual_phone_reply', {
-    p_jid: customer.jid,
-    p_inquiry_id: inquiry.id,
-    p_at: when
-  })
+  if (source === 'manual_dashboard' && !agentId) {
+    throw new Error('Dashboard reply missing agent identity')
+  }
+  const { data, error } = source === 'manual_dashboard'
+    ? await getSupabase().rpc('thi_note_dashboard_reply', {
+        p_jid: customer.jid, p_inquiry_id: inquiry.id, p_at: when, p_agent_id: agentId
+      })
+    : await getSupabase().rpc('thi_note_manual_phone_reply', {
+        p_jid: customer.jid, p_inquiry_id: inquiry.id, p_at: when
+      })
   if (error) throw new Error(`Manual reply status update failed: ${error.message}`)
   console.log(data === true
     ? '[THi Dashboard] Human reply recorded; sales controls this chat.'
@@ -187,7 +226,7 @@ async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append'
   const isStopConfirmation = details.mediaType === null &&
     (details.body === BOT_STOP_CONFIRMATION || details.body === LEGACY_BOT_STOP_CONFIRMATION)
   const { data: already, error: lookupError } = await db.from('thi_whatsapp_messages')
-    .select('id,source').eq('chat_jid', customer.jid).eq('whatsapp_id', waId).maybeSingle()
+    .select('id,source,sent_by_agent').eq('chat_jid', customer.jid).eq('whatsapp_id', waId).maybeSingle()
   if (lookupError) throw lookupError
   if (already) {
     // A prior bot echo may have been saved before its local send was tagged.
@@ -201,8 +240,9 @@ async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append'
     }
     // If recording succeeded but the status RPC failed, a repeated sync event
     // can safely retry the idempotent reply-state transition.
-    if (already.source === 'manual_phone') {
-      await applyHumanReply(customer, inquiry, messageTime(message)?.toISOString() ?? new Date().toISOString())
+    if (already.source === 'manual_phone' || already.source === 'manual_dashboard') {
+      await applyHumanReply(customer, inquiry,
+        messageTime(message)?.toISOString() ?? new Date().toISOString(), already.source, already.sent_by_agent)
     }
     return
   }
@@ -214,6 +254,7 @@ async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append'
     await new Promise<void>(resolve => setTimeout(resolve, BOT_ECHO_GRACE_MS))
   }
   const isKnownBot = localBotIds.has(waId)
+  const dashboardSend = localDashboardIds.get(waId)
   // Do not take over chats for messages sent before this socket was attached.
   // Such messages can be delayed history-sync echoes from previous bot runs.
   const msgDate = messageTime(message)
@@ -221,7 +262,7 @@ async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append'
     msgDate.getTime() >= socketStartedAt - 5000
   // Never assign a manual source when a local bot send is still unresolved.
   // A stale or ambiguous echo must not lock a customer's bot session.
-  const source = (isStopConfirmation || isKnownBot) ? 'bot' :
+  const source = isStopConfirmation ? 'bot' : dashboardSend ? 'manual_dashboard' : isKnownBot ? 'bot' :
     (fresh && settled ? 'manual_phone' : 'outbound_unknown')
 
   const date = messageTime(message)
@@ -233,6 +274,7 @@ async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append'
     whatsapp_id: waId,
     direction: 'outbound',
     source,
+    sent_by_agent: dashboardSend?.agentId ?? null,
     body: details.body,
     media_type: details.mediaType,
     whatsapp_at: when,
@@ -242,9 +284,9 @@ async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append'
   if (insertError?.code === '23505') return
   if (insertError) throw insertError
 
-  if (source === 'manual_phone') {
-    await applyHumanReply(customer, inquiry, when)
-    console.log(`[THi Dashboard] Phone reply observed (${eventType}); session mode checked.`)
+  if (source === 'manual_phone' || source === 'manual_dashboard') {
+    await applyHumanReply(customer, inquiry, when, source, dashboardSend?.agentId)
+    console.log(`[THi Dashboard] ${source} reply observed (${eventType}); session mode checked.`)
   } else {
     const { error: statusError } = await db.from('thi_inquiries').update({
       last_message_at: newestIso(inquiry.last_message_at, when),
@@ -255,9 +297,9 @@ async function recordOutgoing(message: WAMessage, eventType: 'notify' | 'append'
   }
 }
 
-function queueOutgoing(message: WAMessage, type: 'notify' | 'append', socketStartedAt: number): void {
+function queueOutgoing(message: WAMessage, type: 'notify' | 'append', socketStartedAt: number): Promise<void> {
   const jid = message.key.remoteJid
-  if (!message.key.fromMe || !jid || !isValidPersonalJid(jid)) return
+  if (!message.key.fromMe || !jid || !isValidPersonalJid(jid)) return Promise.resolve()
   const previous = byChatQueue.get(jid) ?? Promise.resolve()
   const next = previous.catch(() => undefined).then(() => recordOutgoing(message, type, socketStartedAt))
   byChatQueue.set(jid, next)
@@ -266,6 +308,7 @@ function queueOutgoing(message: WAMessage, type: 'notify' | 'append', socketStar
   }).finally(() => {
     if (byChatQueue.get(jid) === next) byChatQueue.delete(jid)
   })
+  return next
 }
 
 /** Attach once to the existing QR-linked WhatsApp socket. */
@@ -278,16 +321,14 @@ export function attachOutboundDashboardLogger(socket: WASocket): void {
   seenSockets.add(socket)
   const startedAt = Date.now()
 
-  // Current backend: all locally sent WhatsApp messages are bot messages.
-  // Future dashboard manual replies MUST use explicit manual_dashboard tagging
-  // instead of this all-local-means-bot wrapper.
-  //
   // Hook relayMessage first: Baileys generally calls it from sendMessage(),
   // supplying messageId BEFORE the WhatsApp message is echoed to this device.
   const originalRelay = socket.relayMessage.bind(socket)
   socket.relayMessage = (async (...args: Parameters<WASocket['relayMessage']>) => {
     const messageId = args[2]?.messageId
-    if (messageId) rememberBotMessage(messageId)
+    const dashboard = dashboardSendContext.getStore()
+    if (messageId && dashboard) rememberDashboardMessage(messageId, dashboard.agentId)
+    else if (messageId) rememberBotMessage(messageId)
     return originalRelay(...args)
   }) as WASocket['relayMessage']
 
@@ -295,17 +336,24 @@ export function attachOutboundDashboardLogger(socket: WASocket): void {
   socket.sendMessage = (async (...args: Parameters<WASocket['sendMessage']>) => {
     const jid = args[0]
     if (jid) changeLocalSends(jid, 1)
+    let recorded: Promise<void> | undefined
+    let sent: Awaited<ReturnType<WASocket['sendMessage']>> | undefined
+    const dashboard = dashboardSendContext.getStore()
     try {
-      const sent = await originalSend(...args)
+      sent = await originalSend(...args)
       if (sent?.key?.id) {
-        rememberBotMessage(sent.key.id)
-        // Record chatbot replies even if WhatsApp never echoes them back.
-        queueOutgoing(sent, 'notify', startedAt)
+        if (dashboard) rememberDashboardMessage(sent.key.id, dashboard.agentId)
+        else rememberBotMessage(sent.key.id)
+        // Record local replies even if WhatsApp never echoes them back.
+        recorded = queueOutgoing(sent, 'notify', startedAt)
       }
-      return sent
     } finally {
       if (jid) changeLocalSends(jid, -1)
     }
+    // The dashboard reports success only once WhatsApp AND the inquiry state
+    // have been written. Bot replies continue using the existing async logger.
+    if (dashboard && recorded) await recorded
+    return sent
   }) as WASocket['sendMessage']
 
   socket.ev.on('messages.upsert', ({ type, messages }) => {

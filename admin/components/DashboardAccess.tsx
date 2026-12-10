@@ -115,7 +115,8 @@ export default function DashboardAccess() {
         <button onClick={()=>void refresh(session.access_token, range)} disabled={loading}>Refresh</button>
         <button onClick={()=>void supabase?.auth.signOut()}>Sign out</button>
       </div>
-      <DashboardStep2 liveData={data} isLoading={loading} range={range} onRangeChange={changeRange} />
+      <DashboardStep2 liveData={data} isLoading={loading} range={range} onRangeChange={changeRange}
+        accessToken={session.access_token} onSent={() => void refresh(session.access_token, range)} />
     </>
   )
 }

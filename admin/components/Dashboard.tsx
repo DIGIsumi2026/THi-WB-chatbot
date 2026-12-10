@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties } from "react";
-import type { DashboardRange, DashboardStats } from "../app/lib/dashboard-types";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import type { DashboardRange, DashboardStats } from "../app/lib/dashboard-types"
 import type { LucideIcon } from "lucide-react";
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3,
   CalendarDays, CheckCircle2, Clock3, Headphones, LayoutDashboard,
   Menu, MessageCircle, MessagesSquare, Package, Settings2,
-  ShieldCheck, Timer, UsersRound, WifiOff, X,
+  ShieldCheck, Timer, UsersRound, WifiOff, X, Send,
 } from "lucide-react";
 import styles from "./Dashboard.module.css";
 
@@ -158,12 +158,142 @@ function whatsappContactUrl(phone: string | null): string | null {
   return /^[1-9]\d{7,14}$/.test(digits) ? `https://wa.me/${digits}` : null;
 }
 
-function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange }: {
+type Conversation = {
+  inquiry: {
+    id: string; status: string; product_interest: string | null; started_at: string;
+    thi_customers: { jid: string; phone: string | null; display_name: string | null } |
+      Array<{ jid: string; phone: string | null; display_name: string | null }> | null;
+  };
+  messages: Array<{
+    id: string; body: string; direction: string; source: string;
+    media_type: string | null; whatsapp_at: string | null;
+    observed_at: string; delivery_status: string;
+  }>;
+};
+
+function LiveConversation({ inquiryId, accessToken, onSent }: {
+  inquiryId: string | null; accessToken: string; onSent: () => void;
+}) {
+  const [conversation, setConversation] = useState<Conversation | null>(null);
+  const [draft, setDraft] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const requestId = useRef(0);
+  const sendId = useRef<string | null>(null);
+
+  const reload = useCallback(async () => {
+    if (!inquiryId) return;
+    const id = ++requestId.current;
+    setLoading(true);
+    try {
+      const response = await fetch(`/api/conversations/${inquiryId}`, {
+        headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store',
+      });
+      const data: Conversation | {error: string} = await response.json();
+      if (!response.ok || 'error' in data) throw new Error('error' in data ? data.error : 'Unable to load chat');
+      if (id === requestId.current) {
+        setConversation(data);
+        if (!sendId.current) setError('');
+      }
+    } catch (cause) {
+      if (id === requestId.current) setError(cause instanceof Error ? cause.message : 'Unable to load chat');
+    } finally {
+      if (id === requestId.current) setLoading(false);
+    }
+  }, [inquiryId, accessToken]);
+
+  useEffect(() => {
+    if (!inquiryId) return;
+    void reload();
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void reload();
+    }, 5000);
+    return () => { window.clearInterval(interval); requestId.current += 1; };
+  }, [inquiryId, reload]);
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!inquiryId || !text || sending) return;
+    sendId.current ??= crypto.randomUUID();
+    setSending(true);
+    setError('');
+    try {
+      const response = await fetch(`/api/conversations/${inquiryId}`, {
+        method: 'POST', headers: {
+          Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ text, idempotencyKey: sendId.current }),
+      });
+      const data: { success?: boolean; error?: string } = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.error || 'Could not send reply');
+      sendId.current = null;
+      setDraft('');
+      await reload();
+      onSent();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Reply status unknown. Refresh the chat.');
+    } finally { setSending(false); }
+  }
+
+  const customer = conversation && (Array.isArray(conversation.inquiry.thi_customers)
+    ? conversation.inquiry.thi_customers[0] : conversation.inquiry.thi_customers);
+  const blocked = conversation?.inquiry.status === 'bot_active' || conversation?.inquiry.status === 'resolved';
+  return (
+    <section id="live-conversation" className={styles.panel} aria-label="Live Conversation">
+      <div className={styles.panelHeading}>
+        <h2><MessageCircle size={21} /> Live Conversation</h2>
+        <span className={styles.panelHint}>{inquiryId ? 'Recent messages · live updates' : 'Choose a pending chat'}</span>
+      </div>
+      {!inquiryId ? (
+        <div className={styles.chatPlaceholder}>
+          <div className={styles.chatIcon}><MessageCircle size={27} /></div>
+          <strong>Customer conversations</strong>
+          <p>Click Open chat on a pending inquiry to view messages and send a text reply.</p>
+        </div>
+      ) : (
+        <div className={styles.liveChat}>
+          <div className={styles.chatCustomer}>
+            <span className={styles.customerAvatar}>{(customer?.display_name || 'C').slice(0,1).toUpperCase()}</span>
+            <div><strong>{customer?.display_name || 'Customer'}</strong><small>{customer?.phone || 'Number unavailable'}</small></div>
+            <span className={styles.chatMode}>{conversation?.inquiry.status === 'bot_active' ? 'Bot active' : conversation?.inquiry.status === 'resolved' ? 'Resolved' : 'Human conversation'}</span>
+          </div>
+          {conversation?.inquiry.product_interest && <p className={styles.chatInterest}>Interest: {conversation.inquiry.product_interest}</p>}
+          <div className={styles.chatMessages} role="log" aria-live="polite" aria-label="Recent WhatsApp messages">
+            {conversation?.messages.map(message => (
+              <div key={message.id} className={`${styles.chatBubble} ${message.direction === 'outbound' ? styles.chatOutgoing : styles.chatIncoming}`}>
+                <div>{message.body || (message.media_type ? `[${message.media_type}]` : 'Message')}</div>
+                <small>{message.direction === 'outbound' ? message.source === 'bot' ? 'Bot' : message.source === 'manual_phone' ? 'Sales · phone' : message.source === 'manual_dashboard' ? 'Sales · dashboard' : 'Outgoing' : 'Customer'} · {new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Colombo', hour: '2-digit', minute: '2-digit' }).format(new Date(message.whatsapp_at || message.observed_at))}</small>
+              </div>
+            ))}
+            {loading && !conversation && <p className={styles.chatFeedback}>Loading messages…</p>}
+            {conversation?.messages.length === 0 && <p className={styles.chatFeedback}>No messages recorded for this inquiry.</p>}
+          </div>
+          <form onSubmit={send} className={styles.chatComposer}>
+            <label className={styles.srOnly} htmlFor="thi-chat-reply">Text reply to customer</label>
+            <input id="thi-chat-reply" value={draft} maxLength={3000} placeholder={blocked ? 'Customer is using the bot or chat is resolved' : 'Reply to customer…'}
+              disabled={!conversation || blocked || sending} onChange={event => { setDraft(event.target.value); sendId.current = null; setError(''); }} />
+            <button type="submit" disabled={!conversation || blocked || sending || !draft.trim()}><Send size={16} /> {sending ? 'Sending…' : 'Send'}</button>
+          </form>
+          {error && <p className={styles.chatError} role="alert">{error} <button type="button" onClick={() => void reload()}>Refresh chat</button></p>}
+          <p className={styles.chatNotice}>Text only. Replies are sent through the linked WhatsApp account and recorded in this chat.</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange, selectedInquiryId, accessToken, onOpenChat, onSent }: {
   liveData: DashboardStats | null;
   isLoading?: boolean;
   nowMs: number | null;
   range: DashboardRange;
   onRangeChange: (range: DashboardRange) => void;
+  selectedInquiryId: string | null;
+  accessToken: string;
+  onOpenChat: (id: string) => void;
+  onSent: () => void;
 }) {
   const chart = liveData?.range === range ? liveData.daily : [];
   const maxChart = Math.max(0, ...chart.map(x => x.count));
@@ -266,38 +396,35 @@ function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange }: {
                     </td>
                     <td className={styles.waiting}>{new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Colombo',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(item.startedAt))}</td>
                     <td><span className={urgent ? styles.urgentTag : styles.pendingTag}>{urgent ? 'urgent' : 'pending'}</span></td>
-                    <td>{contactUrl ? (
-                      <a className={styles.contactLink} href={contactUrl} target="_blank" rel="noopener noreferrer" aria-label={`Open WhatsApp chat with ${item.name}`}>
-                        <MessageCircle size={15} aria-hidden="true" /> Open chat
-                      </a>
-                    ) : <span className={styles.contactUnavailable}>—</span>}</td>
+                    <td><button className={styles.contactLink} type="button" onClick={() => {
+                      onOpenChat(item.id);
+                      document.getElementById('live-conversation')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }} aria-label={`Open dashboard chat with ${item.name}`}>
+                      <MessageCircle size={15} aria-hidden="true" /> Open chat
+                    </button>{contactUrl && <a href={contactUrl} target="_blank" rel="noopener noreferrer" className={styles.openPhoneChat}>WhatsApp</a>}</td>
                   </tr>
                 );
               })}{pendingList.length===0 && <tr><td colSpan={6}>No pending inquiry records.</td></tr>}</tbody>
             </table>
           </div>
         </section>
-        <section className={styles.panel}>
-          <div className={styles.panelHeading}><h2><MessagesSquare size={21} /> Live Conversation</h2><span className={styles.panelHint}>Coming in Step 3</span></div>
-          <div className={styles.chatPlaceholder}>
-            <div className={styles.chatIcon}><MessageCircle size={27} /></div>
-            <strong>Customer conversations</strong>
-            <p>We'll add the live inbox, message history, manual reply composer and Take Over controls next.</p>
-          </div>
-        </section>
+        <LiveConversation key={selectedInquiryId ?? 'empty'} inquiryId={selectedInquiryId} accessToken={accessToken} onSent={onSent} />
       </div>
     </>
   );
 }
 
-export default function DashboardStep2({ liveData, isLoading, range, onRangeChange }: {
+export default function DashboardStep2({ liveData, isLoading, range, onRangeChange, accessToken, onSent }: {
   liveData: DashboardStats | null;
   isLoading?: boolean;
   range: DashboardRange;
   onRangeChange: (range: DashboardRange) => void;
+  accessToken: string;
+  onSent: () => void;
 }) {
   const [active, setActive] = useState<Section>("overview");
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [selectedInquiryId, setSelectedInquiryId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
   useEffect(() => {
     const updateClock = () => setNowMs(Date.now());
@@ -313,7 +440,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
       <main className={styles.main}>
         <Header title={currentLabel} onOpenNav={() => setMobileOpen(true)} />
         <div className={styles.demoNotice}><CheckCircle2 size={16} /> {isLoading ? "Updating read-only statistics..." : liveData ? `Live Supabase records · refreshed ${new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Colombo",hour:"2-digit",minute:"2-digit"}).format(new Date(liveData.refreshedAt))} SL time` : "No authorized data loaded. No sample statistics are shown."}</div>
-        {active === "overview" ? <OverviewPreview liveData={liveData} isLoading={isLoading} nowMs={nowMs} range={range} onRangeChange={onRangeChange} /> : (
+        {active === "overview" ? <OverviewPreview liveData={liveData} isLoading={isLoading} nowMs={nowMs} range={range} onRangeChange={onRangeChange} selectedInquiryId={selectedInquiryId} accessToken={accessToken} onOpenChat={setSelectedInquiryId} onSent={onSent} /> : (
           <section className={styles.emptyPage}>
             <div className={styles.emptyPageIcon}><ArrowRight size={28} /></div>
             <h2>{currentLabel}</h2>

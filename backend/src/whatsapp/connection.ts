@@ -7,6 +7,7 @@ import { config } from '../config/env.js'
 import { handleIncomingMessage } from './message-handler.js'
 import { getStoredBrandPollMessage } from './brand-polls.js'
 import {attachOutboundDashboardLogger} from '../dashboard/outbound-logger.js'
+import { attachDashboardReplyBridge } from '../dashboard/reply-bridge.js'
 
 //inbound logger 
 import {attachInboundDashboardLogger} from '../dashboard/inbound-logger.js'
@@ -76,6 +77,8 @@ export async function connectWhatsApp(): Promise<void> {
 attachInboundDashboardLogger(socket)
 //record outgoing messages
 attachOutboundDashboardLogger(socket)
+//backend connection file 
+attachDashboardReplyBridge(socket)
 
 
   let reconnectScheduled = false
