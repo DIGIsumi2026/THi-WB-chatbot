@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import type { DashboardStats } from "../app/lib/dashboard-types";
+import { useEffect, useState, type CSSProperties } from "react";
+import type { DashboardRange, DashboardStats } from "../app/lib/dashboard-types";
 import type { LucideIcon } from "lucide-react";
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3,
@@ -40,13 +40,16 @@ const metrics: {
   { label: "SLA Met", value: "92%", detail: "Target: 90% (≤ 15 min)", icon: ShieldCheck, tone: "lavender" },
 ];
 
-const dailyCounts = [36, 28, 41, 38, 45, 39, 42];
-const dayLabels = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
-const previewInquiries = [
-  { name: "Customer A", product: "Samsung Smart TV", waiting: "12 min", status: "Urgent" },
-  { name: "Customer B", product: "Bluetooth Speaker", waiting: "7 min", status: "Pending" },
-  { name: "Customer C", product: "Air Conditioner", waiting: "4 min", status: "Pending" },
+const chartRanges: {value: DashboardRange; label: string}[] = [
+  {value: '7d', label: '7 Days'},
+  {value: '30d', label: '30 Days'},
+  {value: 'month', label: 'This Month'},
 ];
+
+function shortChartDate(date: string): string {
+  return new Intl.DateTimeFormat('en-GB', {day: '2-digit', month: 'short', timeZone: 'UTC'})
+    .format(new Date(`${date}T00:00:00Z`));
+}
 
 function Sidebar({ active, onSelect, mobileOpen, onClose }: {
   active: Section;
@@ -155,9 +158,19 @@ function whatsappContactUrl(phone: string | null): string | null {
   return /^[1-9]\d{7,14}$/.test(digits) ? `https://wa.me/${digits}` : null;
 }
 
-function OverviewPreview({ liveData, nowMs }: { liveData: DashboardStats | null; nowMs: number | null }) {
-  const chart = liveData?.daily ?? dayLabels.map((label,i) => ({label, count: 0, date:String(i)}));
-  const maxChart = Math.max(1, ...chart.map(x => x.count));
+function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange }: {
+  liveData: DashboardStats | null;
+  isLoading?: boolean;
+  nowMs: number | null;
+  range: DashboardRange;
+  onRangeChange: (range: DashboardRange) => void;
+}) {
+  const chart = liveData?.range === range ? liveData.daily : [];
+  const maxChart = Math.max(0, ...chart.map(x => x.count));
+  const roughStep = Math.ceil(Math.max(1, maxChart) * 1.08 / 5);
+  const tickStep = roughStep <= 5 ? roughStep : Math.ceil(roughStep / 5) * 5;
+  const axisTop = tickStep * 5;
+  const ticks = Array.from({length: 6}, (_, index) => (5 - index) * tickStep);
   const statuses = liveData?.status ?? {bot:0,human:0,pending:0,resolved:0};
   const statusTotal = Object.values(statuses).reduce((sum,value)=>sum+value,0);
   const pct = (value:number) => statusTotal ? Math.round(1000*value/statusTotal)/10 : 0;
@@ -171,19 +184,54 @@ function OverviewPreview({ liveData, nowMs }: { liveData: DashboardStats | null;
       <KpiCards liveData={liveData} />
       <div className={styles.analyticsGrid}>
         <section className={styles.panel}>
-          <div className={styles.panelHeading}>
+          <div className={`${styles.panelHeading} ${styles.chartHeading}`}>
             <h2><BarChart3 size={21} /> Daily Inquiries</h2>
-            <span className={styles.panelHint}>Active inquiry conversations · Colombo time</span>
+            <div className={styles.chartFilters} role="group" aria-label="Daily inquiries date range">
+              {chartRanges.map(option => (
+                <button key={option.value} type="button" className={`${styles.chartFilter} ${range === option.value ? styles.chartFilterActive : ''}`}
+                  aria-pressed={range === option.value} onClick={() => onRangeChange(option.value)}>
+                  {option.label}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className={styles.barChart} role="img" aria-label="Inquiries with incoming customer messages over the last seven Colombo calendar days">
-            {chart.map(({count,label,date}, i) => (
-              <div className={styles.barColumn} key={date}>
-                <span className={styles.barValue}>{count}</span>
-                <div className={styles.barTrack}><div className={`${styles.barFill} ${i === 6 ? styles.barLast : ""}`} style={{ height: `${(count / maxChart) * 100}%` }} /></div>
-                <span className={styles.barDay} title={date}>{label}</span>
+          <p className={styles.chartSubtitle}>Inquiries with customer messages · Colombo time</p>
+          {chart.length ? (
+            <div className={styles.chartFrame} role="group" aria-label={`Daily inquiries for ${chartRanges.find(option => option.value === range)?.label}`}>
+              <div className={styles.chartYAxis} aria-hidden="true">{ticks.map(value => <span key={value}>{value}</span>)}</div>
+              <div className={styles.chartViewport}>
+                <div className={styles.chartPlot} style={range === '7d' ? undefined : {minWidth: `${Math.max(720, chart.length * 34)}px`}}>
+                  <div className={styles.chartBarsArea}>
+                    <div className={styles.chartGridLines} aria-hidden="true">{ticks.map(value => <span key={value} />)}</div>
+                    <div key={`${range}:${chart[0].date}:${chart.length}`} className={styles.chartColumns}
+                      style={{gridTemplateColumns: `repeat(${chart.length}, minmax(0, 1fr))`}}>
+                      {chart.map(({count,date}, index) => {
+                        const height = `${Math.max(0, Math.min(100, count / axisTop * 100))}%`;
+                        const showValue = range === '7d' || index % 5 === 0 || index === chart.length - 1;
+                        const barStyle = {'--bar-height': height, '--bar-delay': `${Math.min(index, 12) * 28}ms`} as CSSProperties;
+                        return (
+                          <div className={styles.chartColumn} key={date} style={barStyle}
+                            role="img" aria-label={`${shortChartDate(date)}: ${count} inquiries`} title={`${date}: ${count} inquiries`}>
+                            {showValue && <span className={styles.chartCount}>{count}</span>}
+                            <span className={`${styles.chartBar} ${index === chart.length - 1 ? styles.chartBarLast : ''}`} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className={styles.chartXLabels} style={{gridTemplateColumns: `repeat(${chart.length}, minmax(0, 1fr))`}} aria-hidden="true">
+                    {chart.map(({date,label}, index) => (
+                      <div className={styles.chartXLabel} key={date}>
+                        {(range === '7d' || index === 0 || index % 5 === 0 || index === chart.length - 1) && (
+                          <><span>{range === '7d' ? label : shortChartDate(date)}</span>{range === '7d' && <span>{shortChartDate(date)}</span>}</>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
-            ))}
-          </div>
+            </div>
+          ) : <div className={styles.chartEmpty}>{isLoading ? 'Loading live daily inquiries…' : 'Daily inquiries unavailable.'}</div>}
         </section>
         <section className={styles.panel}>
           <div className={styles.panelHeading}><h2><Activity size={21} /> Inquiry Status</h2><span className={styles.panelHint}>All recorded inquiries</span></div>
@@ -217,7 +265,7 @@ function OverviewPreview({ liveData, nowMs }: { liveData: DashboardStats | null;
                       <span className={styles.pendingMessage}>{item.pendingMessage || 'Customer message unavailable'}</span>
                     </td>
                     <td className={styles.waiting}>{new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Colombo',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(item.startedAt))}</td>
-                    <td><span className={urgent ? styles.urgentTag : styles.pendingTag}>{urgent ? 'Urgent' : 'Pending'}</span></td>
+                    <td><span className={urgent ? styles.urgentTag : styles.pendingTag}>{urgent ? 'urgent' : 'pending'}</span></td>
                     <td>{contactUrl ? (
                       <a className={styles.contactLink} href={contactUrl} target="_blank" rel="noopener noreferrer" aria-label={`Open WhatsApp chat with ${item.name}`}>
                         <MessageCircle size={15} aria-hidden="true" /> Open chat
@@ -242,7 +290,12 @@ function OverviewPreview({ liveData, nowMs }: { liveData: DashboardStats | null;
   );
 }
 
-export default function DashboardStep2({ liveData, isLoading }: {liveData: DashboardStats | null; isLoading?: boolean}) {
+export default function DashboardStep2({ liveData, isLoading, range, onRangeChange }: {
+  liveData: DashboardStats | null;
+  isLoading?: boolean;
+  range: DashboardRange;
+  onRangeChange: (range: DashboardRange) => void;
+}) {
   const [active, setActive] = useState<Section>("overview");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [nowMs, setNowMs] = useState<number | null>(null);
@@ -260,7 +313,7 @@ export default function DashboardStep2({ liveData, isLoading }: {liveData: Dashb
       <main className={styles.main}>
         <Header title={currentLabel} onOpenNav={() => setMobileOpen(true)} />
         <div className={styles.demoNotice}><CheckCircle2 size={16} /> {isLoading ? "Updating read-only statistics..." : liveData ? `Live Supabase records · refreshed ${new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Colombo",hour:"2-digit",minute:"2-digit"}).format(new Date(liveData.refreshedAt))} SL time` : "No authorized data loaded. No sample statistics are shown."}</div>
-        {active === "overview" ? <OverviewPreview liveData={liveData} nowMs={nowMs} /> : (
+        {active === "overview" ? <OverviewPreview liveData={liveData} isLoading={isLoading} nowMs={nowMs} range={range} onRangeChange={onRangeChange} /> : (
           <section className={styles.emptyPage}>
             <div className={styles.emptyPageIcon}><ArrowRight size={28} /></div>
             <h2>{currentLabel}</h2>

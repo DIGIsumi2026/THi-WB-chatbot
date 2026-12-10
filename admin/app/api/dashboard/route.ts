@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import type { DashboardStats } from '../../lib/dashboard-types'
+import type { DashboardRange, DashboardStats } from '../../lib/dashboard-types'
 
 const COLOMBO_OFFSET_MS = 5.5 * 60 * 60 * 1000
 
@@ -40,17 +40,25 @@ export async function GET(request: Request) {
     .select('id,role,is_active').eq('id', identity.user.id).maybeSingle()
   if (staffError || !staff?.is_active) return NextResponse.json({ error: 'Not an authorized THi staff account.' }, { status: 403 })
 
+  const requestedRange = new URL(request.url).searchParams.get('range') ?? '7d'
+  if (requestedRange !== '7d' && requestedRange !== '30d' && requestedRange !== 'month') {
+    return NextResponse.json({ error: 'Unknown chart range.' }, { status: 400 })
+  }
+  const range: DashboardRange = requestedRange
+
   try {
     const { start, end } = sriLankaDayBounds()
     const startISO = start.toISOString()
     const endISO = end.toISOString()
-    const sevenStart = new Date(start.getTime() - 6 * 86400000).toISOString()
+    const localStart = new Date(start.getTime() + COLOMBO_OFFSET_MS)
+    const days = range === 'month' ? localStart.getUTCDate() : range === '30d' ? 30 : 7
+    const chartStart = new Date(start.getTime() - (days - 1) * 86400000).toISOString()
 
     const [summaryResult, dailyResult, botResult, humanResult, pendingResult, resolvedResult, pendingRows] = await Promise.all([
       db.rpc('thi_dashboard_summary', { p_day_start: startISO, p_day_end: endISO }),
       // Aggregate customer message activity inside Postgres. This avoids the
       // Supabase per-request row cap and counts reopened conversations today.
-      db.rpc('thi_inquiry_daily_activity', { p_start: sevenStart, p_end: endISO }),
+      db.rpc('thi_inquiry_daily_activity', { p_start: chartStart, p_end: endISO }),
       db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'bot_active'),
       db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'human_active'),
       db.from('thi_pending_sales_inquiries').select('id', { count: 'exact', head: true }),
@@ -76,11 +84,11 @@ export async function GET(request: Request) {
     }
     const activityRows = (dailyResult.data ?? []) as DailyActivityRow[]
     const byDay = new Map(activityRows.map(row => [String(row.activity_date), row]))
-    const todayKey = new Date(start.getTime() + COLOMBO_OFFSET_MS).toISOString().slice(0, 10)
+    const todayKey = localStart.toISOString().slice(0, 10)
     const todayActivity = byDay.get(todayKey)
 
     const daily: DashboardStats['daily'] = []
-    for (let i = 6; i >= 0; i--) {
+    for (let i = days - 1; i >= 0; i--) {
       const day = new Date(start.getTime() + COLOMBO_OFFSET_MS - i * 86400000)
       const key = day.toISOString().slice(0, 10)
       daily.push({
@@ -104,6 +112,7 @@ export async function GET(request: Request) {
     })
 
     const response: DashboardStats = {
+      range,
       today: numberValue(todayActivity?.inquiries),
       total: numberValue(summary.total),
       pending: numberValue(summary.pending),

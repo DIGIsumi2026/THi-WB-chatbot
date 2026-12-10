@@ -1,5 +1,7 @@
+export type DashboardRange = '7d' | '30d' | 'month';
 
 export type DashboardStats = {
+  range: DashboardRange;
   today: number;
   total: number;
   pending: number;
