@@ -546,12 +546,25 @@ function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange, sel
                     </td>
                     <td className={styles.waiting}>{new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Colombo',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(item.startedAt))}</td>
                     <td><span className={urgent ? styles.urgentTag : styles.pendingTag}>{urgent ? 'urgent' : 'pending'}</span></td>
-                    <td><button className={styles.contactLink} type="button" onClick={() => {
-                      onOpenChat(item.id);
-                      document.getElementById('live-conversation')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                    }} aria-label={`Open dashboard chat with ${item.name}`}>
-                      <MessageCircle size={15} aria-hidden="true" /> Open chat
-                    </button>{contactUrl && <a href={contactUrl} target="_blank" rel="noopener noreferrer" className={styles.openPhoneChat}>WhatsApp</a>}</td>
+                    <td>
+                      <div className={styles.contactActions}>
+                        <button className={styles.contactLink} type="button" title="Open chat" onClick={() => {
+                          onOpenChat(item.id);
+                          document.getElementById('live-conversation')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                        }} aria-label={`Open dashboard chat with ${item.name}`}>
+                          <MessageCircle size={16} aria-hidden="true" />
+                        </button>
+                        {contactUrl && (
+                          <a href={contactUrl} target="_blank" rel="noopener noreferrer" className={styles.contactLink}
+                            title="WhatsApp" aria-label={`Open WhatsApp chat with ${item.name}`}>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                              <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5.1-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.4-.2-2.9.8.8-2.8-.3-.5a8.2 8.2 0 1 1 7 3.9Z" />
+                              <path d="M16.9 14.1c-.3-.1-1.7-.8-1.9-.9-.3-.1-.5-.1-.7.2l-.9 1c-.2.2-.3.2-.6.1a7.7 7.7 0 0 1-3.4-3c-.2-.3 0-.4.1-.6l.7-.8c.1-.2.1-.4 0-.6l-.9-2.1c-.1-.4-.3-.4-.5-.4h-.5c-.2 0-.5.1-.8.4a2.7 2.7 0 0 0-.8 2c0 1.2.8 2.3.9 2.5.1.2 1.7 2.7 4.3 3.9 2.2 1 2.7.8 3.2.7.5-.1 1.6-.6 1.8-1.3.2-.6.2-1 .1-1.1Z" />
+                            </svg>
+                          </a>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 );
               })}{pendingList.length===0 && <tr><td colSpan={6}>No pending inquiry records.</td></tr>}</tbody>

@@ -107,10 +107,10 @@
 .messageCell {width:32%;overflow-wrap:anywhere;}
 .productInterest {display:block;margin-bottom:4px;color:#334557;}
 .pendingMessage {display:block;line-height:1.5;color:#253a4d;}
-.contactLink {display:inline-flex;align-items:center;gap:5px;padding:7px 7px;border:0;border-radius:8px;background:#e5f7ee;color:#07783d;text-decoration:none;font:inherit;font-weight:700;white-space:nowrap;cursor:pointer;}
-.contactLink svg {flex:none;}
-.contactLink:hover,.contactLink:focus-visible {background:#c9eedc;text-decoration:underline;}
-.openPhoneChat {display:block;width:fit-content;margin-top:5px;color:#07783d;font-size:11px;}
+.contactActions {display:inline-flex;align-items:center;gap:5px;}
+.contactLink {display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:#e5f7ee;color:#07783d;cursor:pointer;}
+.contactLink:hover,.contactLink:focus-visible {background:#c9eedc;}
+.contactLink:focus-visible {outline:2px solid currentColor;outline-offset:1px;}
 .contactUnavailable {color:#8795a5;}
 .waiting {color:#c88017!important;font-weight:800;}
 .urgentTag,.pendingTag {display:inline-block;padding:6px 9px;border-radius:999px;font-size:11px;font-weight:700;}
