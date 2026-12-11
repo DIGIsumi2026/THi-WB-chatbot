@@ -54,26 +54,39 @@ function useChartReducedMotion() {
   return useSyncExternalStore(subscribeToChartMotion, () => window.matchMedia(chartMotionQuery).matches, () => true);
 }
 
+const inquiryCountFormat = new Intl.NumberFormat("en-US");
+const inquiryLabelFont = "600 11px Arial, sans-serif";
+const inquiryLabelsByChart = new WeakMap<ChartJS<"line">, ({ text: string; inset: number } | null)[]>();
+
 const inquiryCountLabels: Plugin<"line"> = {
   id: "inquiry-count-labels",
   afterDatasetsDraw(chart) {
     const { ctx } = chart;
-    const counts = chart.data.datasets[0].data;
     ctx.save();
-    ctx.font = "600 11px Arial, sans-serif";
+    ctx.font = inquiryLabelFont;
     ctx.fillStyle = "#173b2d";
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
 
-    chart.getDatasetMeta(0).data.forEach((point, index) => {
-      const count = counts[index];
-      const { x, y } = point.getProps(["x", "y"]);
-      if (typeof count !== "number" || count === 0 || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    let labels = inquiryLabelsByChart.get(chart);
+    if (!labels) {
+      labels = chart.data.datasets[0].data.map(count => {
+        if (typeof count !== "number" || count === 0) return null;
+        const text = inquiryCountFormat.format(count);
+        return { text, inset: ctx.measureText(text).width / 2 + 2 };
+      });
+      inquiryLabelsByChart.set(chart, labels);
+    }
 
-      const label = count.toLocaleString("en-US");
-      const inset = ctx.measureText(label).width / 2 + 2;
+    chart.getDatasetMeta(0).data.forEach((point, index) => {
+      const label = labels[index];
+      if (!label) return;
+      const { x, y } = point.getProps(["x", "y"]);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+
+      const { text, inset } = label;
       const labelX = Math.min(Math.max(x, inset), chart.width - inset);
-      ctx.fillText(label, labelX, y - 7);
+      ctx.fillText(text, labelX, y - 7);
     });
 
     ctx.restore();
@@ -95,22 +108,27 @@ const DailyInquiriesChart = memo(function DailyInquiriesChart({ daily, range }: 
     layout: { padding: { right: 10, top: 20 } },
     interaction: { mode: "index", intersect: false },
     animation: reducedMotion ? false : { duration: 800 },
-    animations: {
-      x: {
-        type: "number",
-        easing: "linear",
-        duration: delay,
-        from: NaN,
-        delay: context => context.type === "data" && context.mode === "default" ? context.dataIndex * delay : 0,
-      },
-      y: {
-        type: "number",
-        easing: "linear",
-        duration: delay,
-        from: context => context.dataIndex > 0
-          ? context.chart.getDatasetMeta(context.datasetIndex).data[context.dataIndex - 1].getProps(["y"], true).y
-          : context.chart.scales.y.getBasePixel(),
-        delay: context => context.type === "data" && context.mode === "default" ? context.dataIndex * delay : 0,
+    transitions: {
+      resize: { animation: { duration: 0 } },
+      default: {
+        animations: {
+          x: {
+            type: "number",
+            easing: "linear",
+            duration: delay,
+            from: NaN,
+            delay: context => context.type === "data" ? context.dataIndex * delay : 0,
+          },
+          y: {
+            type: "number",
+            easing: "linear",
+            duration: delay,
+            from: context => context.type === "data" && context.dataIndex > 0
+              ? context.chart.getDatasetMeta(context.datasetIndex).data[context.dataIndex - 1].getProps(["y"], true).y
+              : context.chart.scales.y.getBasePixel(),
+            delay: context => context.type === "data" ? context.dataIndex * delay : 0,
+          },
+        },
       },
     },
     plugins: { tooltip: { callbacks: { title: items => dates[items[0].dataIndex] } } },
@@ -176,6 +194,7 @@ const InquiryStatusChart = memo(function InquiryStatusChart({ bot, human, pendin
                 maintainAspectRatio: false,
                 cutout: "67%",
                 animation: reducedMotion ? false : { duration: 800, animateRotate: true },
+                transitions: { resize: { animation: { duration: 0 } } },
               }}
               data={{
                 labels: statusLabels,
@@ -581,7 +600,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className={`${styles.shell} ${sidebarCollapsed ? styles.shellCompact : ""}`}>
+    <div className={styles.shell}>
       <DashboardSidebar active={active} onSelect={setActive} mobileOpen={mobileOpen}
         onClose={() => setMobileOpen(false)} onSignOut={onSignOut}
         collapsed={sidebarCollapsed} onToggle={toggleSidebar} />

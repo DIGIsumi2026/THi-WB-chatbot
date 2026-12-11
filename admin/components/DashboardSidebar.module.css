@@ -1,6 +1,8 @@
 .sidebar {
-  position: fixed;
-  inset: 0 auto 0 0;
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100dvh;
   z-index: 50;
   width: 236px;
   display: flex;
@@ -99,6 +101,8 @@
 @media (max-width: 720px) {
   .sidebar, .sidebarCompact, .sidebarCompact:not(.hoverLock):hover,
   .sidebarCompact:not(.hoverLock):has(.navigation:focus-within) {
+    position: fixed;
+    inset: 0 auto 0 0;
     width: 250px;
     transform: translateX(-100%);
     transition: transform .25s cubic-bezier(.22, 1, .36, 1);
