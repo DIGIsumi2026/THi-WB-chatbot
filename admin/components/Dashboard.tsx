@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { ArcElement, CategoryScale, Chart as ChartJS, Filler, LinearScale, LineElement, PointElement, Tooltip, type ChartOptions } from "chart.js";
+import { ArcElement, CategoryScale, Chart as ChartJS, Filler, LinearScale, LineElement, PointElement, Tooltip, type ChartOptions, type Plugin } from "chart.js";
 import { Doughnut, Line } from "react-chartjs-2";
 import type { DashboardRange, DashboardStats } from "../app/lib/dashboard-types";
 import { motion, MotionConfig } from "motion/react";
@@ -54,6 +54,32 @@ function useChartReducedMotion() {
   return useSyncExternalStore(subscribeToChartMotion, () => window.matchMedia(chartMotionQuery).matches, () => true);
 }
 
+const inquiryCountLabels: Plugin<"line"> = {
+  id: "inquiry-count-labels",
+  afterDatasetsDraw(chart) {
+    const { ctx } = chart;
+    const counts = chart.data.datasets[0].data;
+    ctx.save();
+    ctx.font = "600 11px Arial, sans-serif";
+    ctx.fillStyle = "#173b2d";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+
+    chart.getDatasetMeta(0).data.forEach((point, index) => {
+      const count = counts[index];
+      const { x, y } = point.getProps(["x", "y"]);
+      if (typeof count !== "number" || count === 0 || !Number.isFinite(x) || !Number.isFinite(y)) return;
+
+      const label = count.toLocaleString("en-US");
+      const inset = ctx.measureText(label).width / 2 + 2;
+      const labelX = Math.min(Math.max(x, inset), chart.width - inset);
+      ctx.fillText(label, labelX, y - 7);
+    });
+
+    ctx.restore();
+  },
+};
+
 const DailyInquiriesChart = memo(function DailyInquiriesChart({ daily, range }: {
   daily: DashboardStats["daily"];
   range: DashboardRange;
@@ -66,7 +92,7 @@ const DailyInquiriesChart = memo(function DailyInquiriesChart({ daily, range }: 
   const delay = 800 / daily.length;
   const options: ChartOptions<"line"> = {
     maintainAspectRatio: false,
-    layout: { padding: { right: 10, top: 5 } },
+    layout: { padding: { right: 10, top: 20 } },
     interaction: { mode: "index", intersect: false },
     animation: reducedMotion ? false : { duration: 800 },
     animations: {
@@ -112,7 +138,7 @@ const DailyInquiriesChart = memo(function DailyInquiriesChart({ daily, range }: 
   return (
     <div className={styles.chartViewport}>
       <div className={styles.chartPlot} style={weekly ? undefined : { minWidth: Math.max(720, daily.length * 34) }}>
-        <Line key={JSON.stringify(daily.map(({ date, count }) => [date, count]))} options={options}
+        <Line key={JSON.stringify(daily.map(({ date, count }) => [date, count]))} options={options} plugins={[inquiryCountLabels]}
           role="img" aria-label={`Daily inquiries, ${rangeLabel}, Colombo time. ${summary}`}
           data={{
             labels,
