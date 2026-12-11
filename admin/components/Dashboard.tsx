@@ -3,8 +3,8 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ArcElement, CategoryScale, Chart as ChartJS, Filler, LinearScale, LineElement, PointElement, Tooltip, type ChartOptions, type Plugin } from "chart.js";
 import { Doughnut, Line } from "react-chartjs-2";
-import type { DashboardRange, DashboardStats } from "../app/lib/dashboard-types";
-import { motion, MotionConfig } from "motion/react";
+import { PENDING_PREVIEW_LIMIT, type DashboardRange, type DashboardStats } from "../app/lib/dashboard-types";
+import { motion, MotionConfig, useReducedMotion } from "motion/react";
 import type { LucideIcon } from "lucide-react";
 import {
   Activity, AlertCircle, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3,
@@ -486,7 +486,7 @@ function LiveConversation({ inquiryId, accessToken, onSent }: {
   );
 }
 
-function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange, selectedInquiryId, accessToken, onOpenChat, onSent }: {
+function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange, selectedInquiryId, accessToken, onOpenChat, onOpenInbox, onSent }: {
   liveData: DashboardStats | null;
   isLoading?: boolean;
   nowMs: number | null;
@@ -495,11 +495,15 @@ function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange, sel
   selectedInquiryId: string | null;
   accessToken: string;
   onOpenChat: (id: string) => void;
+  onOpenInbox: () => void;
   onSent: () => void;
 }) {
   const chart = liveData?.range === range ? liveData.daily : [];
   const statuses = liveData?.status ?? { bot: 0, human: 0, pending: 0, resolved: 0 };
-  const pendingList = liveData?.pendingItems ?? [];
+  const pendingList = liveData?.pendingItems.slice(0, PENDING_PREVIEW_LIMIT) ?? [];
+  const pendingOverflow = liveData?.pendingOverflow;
+  const queueOrder = pendingList.map(item => item.id).join(",");
+  const reducedMotion = useReducedMotion();
   return (
     <>
       <KpiCards liveData={liveData} />
@@ -526,18 +530,23 @@ function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange, sel
           <InquiryStatusChart {...statuses} />
         </section>
       </motion.div>
-      <motion.div className={styles.lowerGrid} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, delay: 0.23 }}>
+      <div className={styles.lowerGrid}>
         <section className={styles.panel}>
           <div className={styles.panelHeading}><h2><Clock3 size={21} /> Pending Sales Replies</h2><span className={styles.panelHint}>Longest waiting first</span></div>
-          <div className={styles.tableScroll}>
+          <motion.div className={styles.tableScroll} layoutScroll>
             <table className={styles.previewTable}>
               <thead><tr><th>Customer</th><th>Contact number</th><th>Pending message</th><th>Waiting since (SL)</th><th>Status</th><th>Contact</th></tr></thead>
-              <tbody>{pendingList.map((item) => {
+              <tbody>{pendingList.map((item, index) => {
                 const waitStarted = Date.parse(item.startedAt);
                 const urgent = nowMs !== null && Number.isFinite(waitStarted) && nowMs - waitStarted > 15 * 60_000;
                 const contactUrl = whatsappContactUrl(item.phone);
+                const pinned = index === 0;
                 return (
-                  <tr key={item.id}>
+                  <motion.tr key={item.id} className={pinned ? `${styles.pendingRow} ${styles.pinnedRow}` : styles.pendingRow}
+                    layout={pinned || reducedMotion ? false : "position"} layoutDependency={queueOrder}
+                    initial={pinned || reducedMotion ? false : { opacity: 0, y: 6, filter: "blur(2px)" }}
+                    animate={{ opacity: 1, y: 0, filter: "none", transitionEnd: { filter: "none" } }}
+                    transition={{ duration: pinned || reducedMotion ? 0 : 0.24, ease: "easeOut" }}>
                     <td><span className={styles.customerAvatar}>{item.name.slice(0,1).toUpperCase()}</span>{item.name}</td>
                     <td className={styles.customerPhone}>{item.phone || 'Number unavailable'}</td>
                     <td className={styles.messageCell}>
@@ -565,14 +574,27 @@ function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange, sel
                         )}
                       </div>
                     </td>
-                  </tr>
+                  </motion.tr>
                 );
               })}{pendingList.length===0 && <tr><td colSpan={6}>No pending inquiry records.</td></tr>}</tbody>
             </table>
-          </div>
+          </motion.div>
+          {pendingOverflow && (
+            <div className={styles.pendingOverflow}>
+              <div className={styles.pendingOverflowText}>
+                <strong>{pendingOverflow.count.toLocaleString()} more {pendingOverflow.count === 1 ? "inquiry" : "inquiries"}</strong>
+                {pendingOverflow.newest && (
+                  <p>Newest: {pendingOverflow.newest.name} · {pendingOverflow.newest.pendingMessage || "Customer message unavailable"}</p>
+                )}
+              </div>
+              <button type="button" className={styles.showMorePending} onClick={onOpenInbox}>Show more <ArrowRight size={14} aria-hidden="true" /></button>
+            </div>
+          )}
         </section>
-        <LiveConversation key={selectedInquiryId ?? 'empty'} inquiryId={selectedInquiryId} accessToken={accessToken} onSent={onSent} />
-      </motion.div>
+        <motion.div className={styles.conversationPanelSlot} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, delay: 0.23 }}>
+          <LiveConversation key={selectedInquiryId ?? 'empty'} inquiryId={selectedInquiryId} accessToken={accessToken} onSent={onSent} />
+        </motion.div>
+      </div>
     </>
   );
 }
@@ -623,7 +645,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
           {statusMessage ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
           {statusMessage || (isLoading ? "Updating live statistics..." : liveData ? `Live Supabase records · refreshed ${new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Colombo",hour:"2-digit",minute:"2-digit"}).format(new Date(liveData.refreshedAt))} SL time` : "No authorized data loaded. No sample statistics are shown.")}
         </div>
-        {active === "overview" ? <OverviewPreview liveData={liveData} isLoading={isLoading} nowMs={nowMs} range={range} onRangeChange={onRangeChange} selectedInquiryId={selectedInquiryId} accessToken={accessToken} onOpenChat={setSelectedInquiryId} onSent={onSent} /> : (
+        {active === "overview" ? <OverviewPreview liveData={liveData} isLoading={isLoading} nowMs={nowMs} range={range} onRangeChange={onRangeChange} selectedInquiryId={selectedInquiryId} accessToken={accessToken} onOpenChat={setSelectedInquiryId} onOpenInbox={() => setActive("inbox")} onSent={onSent} /> : (
           <section className={styles.emptyPage}>
             <div className={styles.emptyPageIcon}><ArrowRight size={28} /></div>
             <h2>{currentLabel}</h2>

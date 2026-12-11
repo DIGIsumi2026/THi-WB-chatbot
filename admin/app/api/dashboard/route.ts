@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import type { DashboardRange, DashboardStats } from '../../lib/dashboard-types'
+import { PENDING_PREVIEW_LIMIT, type DashboardRange, type DashboardStats } from '../../lib/dashboard-types'
 
 const COLOMBO_OFFSET_MS = 5.5 * 60 * 60 * 1000
 
@@ -61,11 +61,13 @@ export async function GET(request: Request) {
       db.rpc('thi_inquiry_daily_activity', { p_start: chartStart, p_end: endISO }),
       db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'bot_active'),
       db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'human_active'),
-      db.from('thi_pending_sales_inquiries').select('id', { count: 'exact', head: true }),
+      db.from('thi_pending_sales_inquiries')
+        .select('id,display_name,pending_message', { count: 'exact' })
+        .order('requested_at', { ascending: false }).order('id', { ascending: false }).limit(1),
       db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'resolved'),
       db.from('thi_pending_sales_inquiries')
         .select('id,status,product_interest,started_at,requested_at,display_name,phone,pending_message')
-        .order('requested_at', { ascending: true }).limit(8),
+        .order('requested_at', { ascending: true }).order('id', { ascending: true }).limit(PENDING_PREVIEW_LIMIT),
     ])
 
     const results = [summaryResult, dailyResult, botResult, humanResult, pendingResult, resolvedResult, pendingRows]
@@ -111,6 +113,15 @@ export async function GET(request: Request) {
       }
     })
 
+    const pendingCount = pendingResult.count ?? 0
+    const hiddenCount = pendingItems.length === PENDING_PREVIEW_LIMIT ? pendingCount - PENDING_PREVIEW_LIMIT : 0
+    const latestPending = pendingResult.data?.[0]
+    // The reads can straddle a queue update. Never preview an inquiry already on screen.
+    const newestHidden = latestPending && !pendingItems.some(item => item.id === latestPending.id) ? {
+      name: latestPending.display_name?.trim() || 'Unknown customer',
+      pendingMessage: latestPending.pending_message?.trim() || null,
+    } : null
+
     const response: DashboardStats = {
       range,
       today: numberValue(todayActivity?.inquiries),
@@ -123,10 +134,11 @@ export async function GET(request: Request) {
       status: {
         bot: botResult.count ?? 0,
         human: humanResult.count ?? 0,
-        pending: pendingResult.count ?? 0,
+        pending: pendingCount,
         resolved: resolvedResult.count ?? 0,
       },
       pendingItems,
+      pendingOverflow: hiddenCount > 0 ? { count: hiddenCount, newest: newestHidden } : null,
       refreshedAt: new Date().toISOString(),
     }
     return NextResponse.json(response, { headers: { 'Cache-Control': 'private, no-store' } })

@@ -1,5 +1,7 @@
 export type DashboardRange = '7d' | '30d' | 'month';
 
+export const PENDING_PREVIEW_LIMIT = 7;
+
 export type DashboardStats = {
   range: DashboardRange;
   today: number;
@@ -31,6 +33,10 @@ export type DashboardStats = {
     startedAt: string;
     status: string;
   }>;
+  pendingOverflow: {
+    count: number;
+    newest: { name: string; pendingMessage: string | null } | null;
+  } | null;
 
   refreshedAt: string;
 };
