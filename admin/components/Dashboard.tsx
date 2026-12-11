@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import type { DashboardRange, DashboardStats } from "../app/lib/dashboard-types";
 import { motion, MotionConfig } from "motion/react";
 import type { LucideIcon } from "lucide-react";
@@ -14,18 +14,17 @@ import styles from "./Dashboard.module.css";
 
 const metrics: {
   label: string;
-  value: string;
   detail: string;
   icon: LucideIcon;
   tone: "mint" | "blue" | "peach" | "lavender";
   movement?: "up" | "down";
 }[] = [
-  { label: "Today's Inquiries", value: "42", detail: "+20% vs yesterday", icon: MessageCircle, tone: "mint", movement: "up" },
-  { label: "Total Inquiries", value: "1,284", detail: "+12% this month", icon: BarChart3, tone: "blue", movement: "up" },
-  { label: "Pending Human Replies", value: "8", detail: "Requires sales response", icon: Clock3, tone: "peach" },
-  { label: "Unique Customers", value: "31", detail: "+15% vs yesterday", icon: UsersRound, tone: "mint", movement: "up" },
-  { label: "Average Human Reply", value: "6m 24s", detail: "2m 11s faster", icon: Timer, tone: "mint", movement: "down" },
-  { label: "SLA Met", value: "92%", detail: "Target: 90% (≤ 15 min)", icon: ShieldCheck, tone: "lavender" },
+  { label: "Today's Inquiries", detail: "+20% vs yesterday", icon: MessageCircle, tone: "mint", movement: "up" },
+  { label: "Total Inquiries", detail: "+12% this month", icon: BarChart3, tone: "blue", movement: "up" },
+  { label: "Pending Human Replies", detail: "Requires sales response", icon: Clock3, tone: "peach" },
+  { label: "Unique Customers", detail: "+15% vs yesterday", icon: UsersRound, tone: "mint", movement: "up" },
+  { label: "Average Human Reply", detail: "2m 11s faster", icon: Timer, tone: "mint", movement: "down" },
+  { label: "SLA Met", detail: "Target: 90% (≤ 15 min)", icon: ShieldCheck, tone: "lavender" },
 ];
 
 const chartRanges: {value: DashboardRange; label: string}[] = [
@@ -81,18 +80,79 @@ function Header({ title, onOpenNav, onRefresh, refreshing }: {
   );
 }
 
+type KpiFormat = "count" | "minutes" | "percent";
+
+function formatKpi(value: number | null, format: KpiFormat): string {
+  if (value === null) return "—";
+  if (format === "minutes") return `${Math.round(Math.max(0, value) / 60).toLocaleString("en-US")} min`;
+  if (format === "percent") return `${value}%`;
+  return value.toLocaleString("en-US");
+}
+
+function KpiValue({ value, format = "count" }: { value: number | null; format?: KpiFormat }) {
+  const [displayed, setDisplayed] = useState(0);
+  const current = useRef(0);
+
+  useLayoutEffect(() => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let frame = 0;
+    const update = (next: number) => {
+      current.current = next;
+      setDisplayed(next);
+    };
+    const stopForReducedMotion = () => {
+      if (preference.matches) {
+        window.cancelAnimationFrame(frame);
+        update(value ?? 0);
+      }
+    };
+
+    if (value === null || preference.matches) {
+      update(value ?? 0);
+      return;
+    }
+
+    const from = current.current;
+    if (from === value) return;
+    const start = performance.now();
+    const tick = (time: number) => {
+      const progress = Math.min(Math.max(time - start, 0) / 800, 1);
+      update(progress === 1 ? value : from + (value - from) * progress);
+      if (progress < 1) frame = window.requestAnimationFrame(tick);
+    };
+
+    preference.addEventListener("change", stopForReducedMotion);
+    frame = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      preference.removeEventListener("change", stopForReducedMotion);
+    };
+  }, [value]);
+
+  const finalText = formatKpi(value, format);
+  let visualValue = displayed;
+  if (displayed !== value) {
+    if (format === "count") visualValue = Math.round(displayed);
+    if (format === "percent") visualValue = Math.round(displayed * 100) / 100;
+  }
+
+  return (
+    <div className={styles.kpiValue}>
+      <span aria-hidden="true">{value === null ? finalText : formatKpi(visualValue, format)}</span>
+      <span className={styles.srOnly}>{finalText}</span>
+    </div>
+  );
+}
+
 function KpiCards({ liveData }: { liveData: DashboardStats | null }) {
-  const averageMinutes = liveData?.averageHumanSeconds == null
-    ? null
-    : Math.round(Math.max(0, liveData.averageHumanSeconds) / 60);
-  const cards = liveData ? [
-    { ...metrics[0], value: liveData.today.toLocaleString(), detail: "Inquiries with messages today · SL" },
-    { ...metrics[1], value: liveData.total.toLocaleString(), detail: "All recorded inquiries" },
-    { ...metrics[2], value: liveData.pending.toLocaleString(), detail: "New, pending and assigned" },
-    { ...metrics[3], value: liveData.uniqueCustomers.toLocaleString(), detail: "Customers who messaged today" },
-    { ...metrics[4], value: averageMinutes === null ? "—" : `${averageMinutes.toLocaleString()} min`, detail: "Avg. completed human-response wait" },
-    { ...metrics[5], value: liveData.slaPercent === null ? "—" : `${liveData.slaPercent}%`, detail: "Answered ≤ 15 min · pending excluded" },
-  ] : metrics.map(m => ({...m,value:"—",detail:"Live data not loaded"}));
+  const cards: (typeof metrics[number] & { value: number | null; format?: KpiFormat })[] = liveData ? [
+    { ...metrics[0], value: liveData.today, detail: "Inquiries with messages today · SL" },
+    { ...metrics[1], value: liveData.total, detail: "All recorded inquiries" },
+    { ...metrics[2], value: liveData.pending, detail: "New, pending and assigned" },
+    { ...metrics[3], value: liveData.uniqueCustomers, detail: "Customers who messaged today" },
+    { ...metrics[4], value: liveData.averageHumanSeconds, detail: "Avg. completed human-response wait", format: "minutes" },
+    { ...metrics[5], value: liveData.slaPercent, detail: "Answered ≤ 15 min · pending excluded", format: "percent" },
+  ] : metrics.map(m => ({ ...m, value: null, detail: "Live data not loaded" }));
   return (
     <section className={styles.kpiGrid} aria-label="Dashboard summary, recorded data">
       {cards.map((metric, index) => {
@@ -102,7 +162,7 @@ function KpiCards({ liveData }: { liveData: DashboardStats | null }) {
             initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.38, delay: index * 0.045, ease: 'easeOut' }}>
             <div className={styles.kpiHead}><Icon size={24} strokeWidth={2.15} /><span>{metric.label}</span></div>
-            <div className={styles.kpiValue}>{metric.value}</div>
+            <KpiValue value={metric.value} format={metric.format} />
             <div className={styles.kpiDetail}>
               {metric.movement === "up" && <ArrowUpRight size={16} />}
               {metric.movement === "down" && <ArrowDownRight size={16} />}
