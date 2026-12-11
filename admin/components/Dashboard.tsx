@@ -6,24 +6,11 @@ import { motion, MotionConfig } from "motion/react";
 import type { LucideIcon } from "lucide-react";
 import {
   Activity, AlertCircle, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3,
-  CalendarDays, CheckCircle2, Clock3, Headphones, LayoutDashboard, LogOut,
-  Menu, MessageCircle, MessagesSquare, Package, Settings2,
+  CalendarDays, CheckCircle2, Clock3, Menu, MessageCircle,
   ShieldCheck, Timer, UsersRound, X, Send, RefreshCw,
 } from "lucide-react";
+import DashboardSidebar, { dashboardNavigation, type DashboardSection } from "./DashboardSidebar";
 import styles from "./Dashboard.module.css";
-
-type Section = "overview" | "inbox" | "customers" | "team" | "sla" | "products" | "settings";
-type NavItem = { key: Section; label: string; icon: LucideIcon; count?: number };
-
-const navigation: NavItem[] = [
-  { key: "overview", label: "Overview", icon: LayoutDashboard },
-  { key: "inbox", label: "Live Inbox", icon: MessagesSquare, count: 8 },
-  { key: "customers", label: "Customers", icon: UsersRound },
-  { key: "team", label: "Sales Team", icon: Headphones },
-  { key: "sla", label: "SLA Analytics", icon: BarChart3 },
-  { key: "products", label: "Products", icon: Package },
-  { key: "settings", label: "Bot & Settings", icon: Settings2 },
-];
 
 const metrics: {
   label: string;
@@ -50,51 +37,6 @@ const chartRanges: {value: DashboardRange; label: string}[] = [
 function shortChartDate(date: string): string {
   return new Intl.DateTimeFormat('en-GB', {day: '2-digit', month: 'short', timeZone: 'UTC'})
     .format(new Date(`${date}T00:00:00Z`));
-}
-
-function Sidebar({ active, onSelect, mobileOpen, onClose, onSignOut }: {
-  active: Section;
-  onSelect: (section: Section) => void;
-  mobileOpen: boolean;
-  onClose: () => void;
-  onSignOut: () => void;
-}) {
-  return (
-    <>
-      {mobileOpen && <button className={styles.backdrop} aria-label="Close navigation" onClick={onClose} />}
-      <aside className={`${styles.sidebar} ${mobileOpen ? styles.sidebarOpen : ""}`}>
-        <div className={styles.brandArea}>
-          <div className={styles.brandLogo}>TH<span>i</span><b>.</b></div>
-          <div className={styles.brandCaption}>WhatsApp Sales Dashboard</div>
-        </div>
-        <nav className={styles.navigation} aria-label="Dashboard navigation">
-          {navigation.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button key={item.key} type="button"
-                className={`${styles.navItem} ${active === item.key ? styles.navActive : ""}`}
-                aria-current={active === item.key ? "page" : undefined}
-                onClick={() => { onSelect(item.key); onClose(); }}>
-                <Icon size={20} strokeWidth={2} aria-hidden="true" />
-                <span>{item.label}</span>
-                {item.count !== undefined && <span className={styles.navCount}>{item.count}</span>}
-              </button>
-            );
-          })}
-        </nav>
-        <div className={styles.sidebarFooter}>
-          <div className={styles.profileRow}>
-            <div className={styles.profileAvatar}>A</div>
-            <div><strong>THi Admin</strong><small>Sales dashboard</small></div>
-          </div>
-          <motion.button type="button" className={styles.signOutButton} onClick={onSignOut}
-            whileHover={{ x: 3 }} whileTap={{ scale: 0.97 }}>
-            <LogOut size={17} aria-hidden="true" /> Sign out
-          </motion.button>
-        </div>
-      </aside>
-    </>
-  );
 }
 
 function Header({ title, onOpenNav, onRefresh, refreshing }: {
@@ -448,8 +390,9 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   onSignOut: () => void;
   statusMessage?: string;
 }) {
-  const [active, setActive] = useState<Section>("overview");
+  const [active, setActive] = useState<DashboardSection>("overview");
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [selectedInquiryId, setSelectedInquiryId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
   useEffect(() => {
@@ -458,12 +401,24 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
     const timer = window.setInterval(updateClock, 30_000);
     return () => window.clearInterval(timer);
   }, []);
-  const currentLabel = active === "overview" ? "Sales Overview" : navigation.find((x) => x.key === active)?.label || "Dashboard";
+  useEffect(() => {
+    try { setSidebarCollapsed(window.localStorage.getItem('thi-sidebar-collapsed') === 'true'); }
+    catch { /* Storage may be unavailable in private browsing. */ }
+  }, []);
+  const toggleSidebar = () => {
+    const next = !sidebarCollapsed;
+    setSidebarCollapsed(next);
+    try { window.localStorage.setItem('thi-sidebar-collapsed', String(next)); }
+    catch { /* The sidebar still works without persistence. */ }
+  };
+  const currentLabel = active === "overview" ? "Sales Overview" : dashboardNavigation.find((x) => x.key === active)?.label || "Dashboard";
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className={styles.shell}>
-      <Sidebar active={active} onSelect={setActive} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} onSignOut={onSignOut} />
+    <div className={`${styles.shell} ${sidebarCollapsed ? styles.shellCompact : ""}`}>
+      <DashboardSidebar active={active} onSelect={setActive} mobileOpen={mobileOpen}
+        onClose={() => setMobileOpen(false)} onSignOut={onSignOut}
+        collapsed={sidebarCollapsed} onToggle={toggleSidebar} />
       <main className={styles.main}>
         <Header title={currentLabel} onOpenNav={() => setMobileOpen(true)} onRefresh={onRefresh} refreshing={!!isLoading} />
         <div className={`${styles.demoNotice} ${statusMessage ? styles.noticeError : ''}`} role={statusMessage ? "alert" : "status"}>
