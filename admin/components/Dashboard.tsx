@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { ArcElement, CategoryScale, Chart as ChartJS, Filler, LinearScale, LineElement, PointElement, Tooltip, type ChartOptions } from "chart.js";
+import { Doughnut, Line } from "react-chartjs-2";
 import type { DashboardRange, DashboardStats } from "../app/lib/dashboard-types";
 import { motion, MotionConfig } from "motion/react";
 import type { LucideIcon } from "lucide-react";
@@ -37,6 +39,136 @@ function shortChartDate(date: string): string {
   return new Intl.DateTimeFormat('en-GB', {day: '2-digit', month: 'short', timeZone: 'UTC'})
     .format(new Date(`${date}T00:00:00Z`));
 }
+
+ChartJS.register(ArcElement, CategoryScale, Filler, LinearScale, LineElement, PointElement, Tooltip);
+
+const chartMotionQuery = "(prefers-reduced-motion: reduce)";
+
+function subscribeToChartMotion(onChange: () => void) {
+  const preference = window.matchMedia(chartMotionQuery);
+  preference.addEventListener("change", onChange);
+  return () => preference.removeEventListener("change", onChange);
+}
+
+function useChartReducedMotion() {
+  return useSyncExternalStore(subscribeToChartMotion, () => window.matchMedia(chartMotionQuery).matches, () => true);
+}
+
+const DailyInquiriesChart = memo(function DailyInquiriesChart({ daily, range }: {
+  daily: DashboardStats["daily"];
+  range: DashboardRange;
+}) {
+  const reducedMotion = useChartReducedMotion();
+  const weekly = range === "7d";
+  const dates = daily.map(({ date }) => shortChartDate(date));
+  const labels = daily.map(({ label }, index) => weekly ? [label, dates[index]] : [dates[index]]);
+  const counts = daily.map(({ count }) => count);
+  const delay = 800 / daily.length;
+  const options: ChartOptions<"line"> = {
+    maintainAspectRatio: false,
+    layout: { padding: { right: 10, top: 5 } },
+    interaction: { mode: "index", intersect: false },
+    animation: reducedMotion ? false : { duration: 800 },
+    animations: {
+      x: {
+        type: "number",
+        easing: "linear",
+        duration: delay,
+        from: NaN,
+        delay: context => context.type === "data" && context.mode === "default" ? context.dataIndex * delay : 0,
+      },
+      y: {
+        type: "number",
+        easing: "linear",
+        duration: delay,
+        from: context => context.dataIndex > 0
+          ? context.chart.getDatasetMeta(context.datasetIndex).data[context.dataIndex - 1].getProps(["y"], true).y
+          : context.chart.scales.y.getBasePixel(),
+        delay: context => context.type === "data" && context.mode === "default" ? context.dataIndex * delay : 0,
+      },
+    },
+    plugins: { tooltip: { callbacks: { title: items => dates[items[0].dataIndex] } } },
+    scales: {
+      x: {
+        grid: { display: false },
+        ticks: {
+          autoSkip: false,
+          maxRotation: 0,
+          font: { size: 10 },
+          callback: (_, index) => weekly || index % 5 === 0 || index === dates.length - 1 ? labels[index] : null,
+        },
+      },
+      y: {
+        beginAtZero: true,
+        border: { display: false },
+        grid: { color: "#e0e6eb" },
+        ticks: { precision: 0, maxTicksLimit: 6 },
+      },
+    },
+  };
+  const rangeLabel = chartRanges.find(option => option.value === range)?.label;
+  const summary = daily.map(({ date, count }) => `${date}: ${count.toLocaleString("en-US")}`).join("; ");
+
+  return (
+    <div className={styles.chartViewport}>
+      <div className={styles.chartPlot} style={weekly ? undefined : { minWidth: Math.max(720, daily.length * 34) }}>
+        <Line key={JSON.stringify(daily.map(({ date, count }) => [date, count]))} options={options}
+          role="img" aria-label={`Daily inquiries, ${rangeLabel}, Colombo time. ${summary}`}
+          data={{
+            labels,
+            datasets: [{
+              label: "Inquiries", data: counts, borderColor: "#008746", backgroundColor: "rgba(13, 167, 105, 0.12)",
+              fill: "origin", tension: 0.3, borderWidth: 2, pointRadius: weekly ? 3 : 2, pointHoverRadius: 5,
+            }],
+          }} />
+      </div>
+    </div>
+  );
+}, (previous, next) => previous.range === next.range && previous.daily.length === next.daily.length
+  && previous.daily.every(({ date, label, count }, index) => {
+    const point = next.daily[index];
+    return date === point.date && label === point.label && count === point.count;
+  }));
+
+const statusLabels = ["Bot active", "Human active", "Pending", "Resolved"];
+
+const InquiryStatusChart = memo(function InquiryStatusChart({ bot, human, pending, resolved }: DashboardStats["status"]) {
+  const reducedMotion = useChartReducedMotion();
+  const counts = [bot, human, pending, resolved];
+  const total = bot + human + pending + resolved;
+  const percentages = counts.map(count => total ? Math.round(1000 * count / total) / 10 : 0);
+  const dots = [styles.dotGreen, styles.dotBlue, styles.dotAmber, styles.dotPurple];
+  const summary = statusLabels.map((label, index) => `${label}: ${counts[index]} (${percentages[index]}%)`).join("; ");
+
+  return (
+    <div className={styles.donutRow} role="img" aria-label={`Inquiry status. ${total} inquiries. ${summary}`}>
+      <div className={`${styles.donutChart} ${total === 0 ? styles.donutEmpty : ""}`} aria-hidden="true">
+        {total > 0 && (
+          <div className={styles.donutCanvas}>
+            <Doughnut key={counts.join(":")}
+              options={{
+                maintainAspectRatio: false,
+                cutout: "67%",
+                animation: reducedMotion ? false : { duration: 800, animateRotate: true },
+              }}
+              data={{
+                labels: statusLabels,
+                datasets: [{
+                  data: counts, backgroundColor: ["#22af65", "#4b90f6", "#f4c044", "#9c75d4"], borderWidth: 0,
+                }],
+              }} />
+          </div>
+        )}
+        <div className={styles.donutCenter}><strong>{total.toLocaleString("en-US")}</strong><span>Inquiries</span></div>
+      </div>
+      <div className={styles.legend} aria-hidden="true">
+        {statusLabels.map((label, index) => (
+          <div key={label}><i className={dots[index]} />{label} <b>{percentages[index]}%</b></div>
+        ))}
+      </div>
+    </div>
+  );
+});
 
 function Header({ title, onOpenNav, onRefresh, refreshing }: {
   title: string; onOpenNav: () => void; onRefresh: () => void; refreshing: boolean;
@@ -321,18 +453,7 @@ function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange, sel
   onSent: () => void;
 }) {
   const chart = liveData?.range === range ? liveData.daily : [];
-  const maxChart = Math.max(0, ...chart.map(x => x.count));
-  const roughStep = Math.ceil(Math.max(1, maxChart) * 1.08 / 5);
-  const tickStep = roughStep <= 5 ? roughStep : Math.ceil(roughStep / 5) * 5;
-  const axisTop = tickStep * 5;
-  const ticks = Array.from({length: 6}, (_, index) => (5 - index) * tickStep);
-  const statuses = liveData?.status ?? {bot:0,human:0,pending:0,resolved:0};
-  const statusTotal = Object.values(statuses).reduce((sum,value)=>sum+value,0);
-  const pct = (value:number) => statusTotal ? Math.round(1000*value/statusTotal)/10 : 0;
-  const split1 = pct(statuses.bot);
-  const split2 = split1+pct(statuses.human);
-  const split3 = split2+pct(statuses.pending);
-  const statusGradient = statusTotal === 0 ? "#e5edf2" : `conic-gradient(#22af65 0 ${split1}%,#4b90f6 ${split1}% ${split2}%,#f4c044 ${split2}% ${split3}%,#9c75d4 ${split3}% 100%)`;
+  const statuses = liveData?.status ?? { bot: 0, human: 0, pending: 0, resolved: 0 };
   const pendingList = liveData?.pendingItems ?? [];
   return (
     <>
@@ -352,53 +473,12 @@ function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange, sel
           </div>
           <p className={styles.chartSubtitle}>Inquiries with customer messages · Colombo time</p>
           {chart.length ? (
-            <div className={styles.chartFrame} role="group" aria-label={`Daily inquiries for ${chartRanges.find(option => option.value === range)?.label}`}>
-              <div className={styles.chartYAxis} aria-hidden="true">{ticks.map(value => <span key={value}>{value}</span>)}</div>
-              <div className={styles.chartViewport}>
-                <div className={styles.chartPlot} style={range === '7d' ? undefined : {minWidth: `${Math.max(720, chart.length * 34)}px`}}>
-                  <div className={styles.chartBarsArea}>
-                    <div className={styles.chartGridLines} aria-hidden="true">{ticks.map(value => <span key={value} />)}</div>
-                    <div key={`${range}:${chart[0].date}:${chart.length}`} className={styles.chartColumns}
-                      style={{gridTemplateColumns: `repeat(${chart.length}, minmax(0, 1fr))`}}>
-                      {chart.map(({count,date}, index) => {
-                        const height = `${Math.max(0, Math.min(100, count / axisTop * 100))}%`;
-                        const showValue = range === '7d' || index % 5 === 0 || index === chart.length - 1;
-                        const barStyle = {'--bar-height': height, '--bar-delay': `${Math.min(index, 12) * 28}ms`} as CSSProperties;
-                        return (
-                          <div className={styles.chartColumn} key={date} style={barStyle}
-                            role="img" aria-label={`${shortChartDate(date)}: ${count} inquiries`} title={`${date}: ${count} inquiries`}>
-                            {showValue && <span className={styles.chartCount}>{count}</span>}
-                            <span className={`${styles.chartBar} ${index === chart.length - 1 ? styles.chartBarLast : ''}`} />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <div className={styles.chartXLabels} style={{gridTemplateColumns: `repeat(${chart.length}, minmax(0, 1fr))`}} aria-hidden="true">
-                    {chart.map(({date,label}, index) => (
-                      <div className={styles.chartXLabel} key={date}>
-                        {(range === '7d' || index === 0 || index % 5 === 0 || index === chart.length - 1) && (
-                          <><span>{range === '7d' ? label : shortChartDate(date)}</span>{range === '7d' && <span>{shortChartDate(date)}</span>}</>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
+            <DailyInquiriesChart daily={chart} range={range} />
           ) : <div className={styles.chartEmpty}>{isLoading ? 'Loading live daily inquiries…' : 'Daily inquiries unavailable.'}</div>}
         </section>
         <section className={styles.panel}>
           <div className={styles.panelHeading}><h2><Activity size={21} /> Inquiry Status</h2><span className={styles.panelHint}>All recorded inquiries</span></div>
-          <div className={styles.donutRow}>
-            <div className={styles.donutChart} style={{background:statusGradient}}><div className={styles.donutCenter}><strong>{statusTotal.toLocaleString()}</strong><span>Inquiries</span></div></div>
-            <div className={styles.legend}>
-              <div><i className={styles.dotGreen} />Bot active <b>{pct(statuses.bot)}%</b></div>
-              <div><i className={styles.dotBlue} />Human active <b>{pct(statuses.human)}%</b></div>
-              <div><i className={styles.dotAmber} />Pending <b>{pct(statuses.pending)}%</b></div>
-              <div><i className={styles.dotPurple} />Resolved <b>{pct(statuses.resolved)}%</b></div>
-            </div>
-          </div>
+          <InquiryStatusChart {...statuses} />
         </section>
       </motion.div>
       <motion.div className={styles.lowerGrid} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, delay: 0.23 }}>
