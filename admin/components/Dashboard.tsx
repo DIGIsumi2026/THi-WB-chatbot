@@ -15,6 +15,9 @@ import {
 import DashboardSidebar, { dashboardNavigation, type DashboardSection } from "./DashboardSidebar";
 import styles from "./Dashboard.module.css";
 
+//live-chat
+import LiveInbox, {useLiveInbox} from "./live-inbox/LiveInbox";
+
 const metrics: {
   label: string;
   detail: string;
@@ -682,6 +685,10 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [selectedInquiryId, setSelectedInquiryId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
+
+  //live-chat
+  const inbox= useLiveInbox(accessToken);
+  
   useEffect(() => {
     const updateClock = () => setNowMs(Date.now());
     updateClock();
@@ -701,18 +708,59 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   const currentLabel = active === "overview" ? "Sales Overview" : dashboardNavigation.find((x) => x.key === active)?.label || "Dashboard";
 
   return (
-    <MotionConfig reducedMotion="user">
+  <MotionConfig reducedMotion="user">
     <div className={styles.shell}>
-      <DashboardSidebar active={active} onSelect={setActive} mobileOpen={mobileOpen}
-        onClose={() => setMobileOpen(false)} onSignOut={onSignOut}
-        collapsed={sidebarCollapsed} onToggle={toggleSidebar} />
+      <DashboardSidebar
+        active={active}
+        onSelect={setActive}
+        mobileOpen={mobileOpen}
+        onClose={() => setMobileOpen(false)}
+        onSignOut={onSignOut}
+        collapsed={sidebarCollapsed}
+        onToggle={toggleSidebar}
+      />
+
       <main className={styles.main}>
-        <Header title={currentLabel} onOpenNav={() => setMobileOpen(true)} onRefresh={onRefresh} refreshing={!!isLoading} />
-        <div className={`${styles.demoNotice} ${statusMessage ? styles.noticeError : ''}`} role={statusMessage ? "alert" : "status"}>
+        <Header
+          title={currentLabel}
+          onOpenNav={() => setMobileOpen(true)}
+          onRefresh={onRefresh}
+          refreshing={!!isLoading}
+        />
+
+        <div
+          className={`${styles.demoNotice} ${statusMessage ? styles.noticeError : ""}`}
+          role={statusMessage ? "alert" : "status"}
+        >
           {statusMessage ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
-          {statusMessage || (isLoading ? "Updating live statistics..." : liveData ? `Live Supabase records · refreshed ${new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Colombo",hour:"2-digit",minute:"2-digit"}).format(new Date(liveData.refreshedAt))} SL time` : "No authorized data loaded. No sample statistics are shown.")}
+          {statusMessage ||
+            (isLoading
+              ? "Updating live statistics..."
+              : liveData
+                ? `Live Supabase records · refreshed ${new Intl.DateTimeFormat("en-GB", {
+                    timeZone: "Asia/Colombo",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  }).format(new Date(liveData.refreshedAt))} SL time`
+                : "No authorized data loaded. No sample statistics are shown.")}
         </div>
-        {active === "overview" ? <OverviewPreview liveData={liveData} isLoading={isLoading} nowMs={nowMs} range={range} onRangeChange={onRangeChange} selectedInquiryId={selectedInquiryId} accessToken={accessToken} onOpenChat={setSelectedInquiryId} onOpenInbox={() => setActive("inbox")} onSent={onSent} /> : (
+
+        {active === "overview" ? (
+          <OverviewPreview
+            liveData={liveData}
+            isLoading={isLoading}
+            nowMs={nowMs}
+            range={range}
+            onRangeChange={onRangeChange}
+            selectedInquiryId={selectedInquiryId}
+            accessToken={accessToken}
+            onOpenChat={setSelectedInquiryId}
+            onOpenInbox={() => setActive("inbox")}
+            onSent={onSent}
+          />
+        ) : active === "inbox" ? (
+          <LiveInbox accessToken={accessToken} inbox={inbox} onSent={onSent} />
+        ) : (
           <section className={styles.emptyPage}>
             <div className={styles.emptyPageIcon}><ArrowRight size={28} /></div>
             <h2>{currentLabel}</h2>
@@ -722,6 +770,6 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
         )}
       </main>
     </div>
-    </MotionConfig>
-  );
+  </MotionConfig>
+);
 }
