@@ -71,7 +71,7 @@
   transition: opacity .16s ease;
 }
 .navLabel { flex: 1; }
-.navCount { display: grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 999px; background: #fbe5e5; color: #bc4242; font-size: 11px; }
+.navCount { display: grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 999px; background: #c81e2b; color: #fff; font-size: 11px; }
 .sidebarFooter { margin-top: auto; display: flex; flex-direction: column; gap: 7px; padding-top: 12px; border-top: 1px solid #e7eeeb; }
 .toggleButton { color: #637b73; }
 .toggleIcon { display: grid; place-items: center; flex: none; }

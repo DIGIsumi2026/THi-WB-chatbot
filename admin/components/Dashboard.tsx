@@ -718,6 +718,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
         onSignOut={onSignOut}
         collapsed={sidebarCollapsed}
         onToggle={toggleSidebar}
+        inboxUnread={inbox.totalUnread}
       />
 
       <main className={styles.main}>

@@ -14,11 +14,11 @@ import styles from "./DashboardSidebar.module.css";
 export type DashboardSection =
   | "overview" | "inbox" | "customers" | "team" | "sla" | "products" | "settings";
 
-type NavItem = { key: DashboardSection; label: string; icon: LucideIcon; count?: number };
+type NavItem = { key: DashboardSection; label: string; icon: LucideIcon };
 
 export const dashboardNavigation: NavItem[] = [
   { key: "overview", label: "Overview", icon: LayoutDashboard },
-  { key: "inbox", label: "Live Inbox", icon: MessagesSquare, count: 8 },
+  { key: "inbox", label: "Live Inbox", icon: MessagesSquare },
   { key: "customers", label: "Customers", icon: UsersRound },
   { key: "team", label: "Sales Team", icon: Headphones },
   { key: "sla", label: "SLA Analytics", icon: BarChart3 },
@@ -27,7 +27,7 @@ export const dashboardNavigation: NavItem[] = [
 ];
 
 export default function DashboardSidebar({
-  active, onSelect, mobileOpen, onClose, onSignOut, collapsed, onToggle,
+  active, onSelect, mobileOpen, onClose, onSignOut, collapsed, onToggle, inboxUnread,
 }: {
   active: DashboardSection;
   onSelect: (section: DashboardSection) => void;
@@ -36,6 +36,7 @@ export default function DashboardSidebar({
   onSignOut: () => void;
   collapsed: boolean;
   onToggle: () => void;
+  inboxUnread: number;
 }) {
   // Clicking the toggle while hovered should collapse it immediately.
   const [hoverLock, setHoverLock] = useState(false);
@@ -54,7 +55,7 @@ export default function DashboardSidebar({
         </div>
 
         <nav className={styles.navigation} aria-label="Dashboard navigation">
-          {dashboardNavigation.map(({ key, label, icon: Icon, count }) => (
+          {dashboardNavigation.map(({ key, label, icon: Icon }) => (
             <button key={key} type="button"
               className={`${styles.navItem} ${active === key ? styles.navActive : ""}`}
               aria-label={label} aria-current={active === key ? "page" : undefined}
@@ -62,7 +63,9 @@ export default function DashboardSidebar({
               onClick={() => { onSelect(key); onClose(); }}>
               <Icon size={20} strokeWidth={2} aria-hidden="true" />
               <span className={styles.navLabel}>{label}</span>
-              {count !== undefined && <span className={styles.navCount}>{count}</span>}
+              {key === "inbox" && inboxUnread > 0 && (
+                <span className={styles.navCount}>{inboxUnread > 99 ? "99+" : inboxUnread}</span>
+              )}
             </button>
           ))}
         </nav>
