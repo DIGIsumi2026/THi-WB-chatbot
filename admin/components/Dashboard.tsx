@@ -1,11 +1,11 @@
 "use client";
 
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ArcElement, CategoryScale, Chart as ChartJS, Filler, LinearScale, LineElement, PointElement, Tooltip, type ChartOptions, type Plugin } from "chart.js";
 import { Doughnut, Line } from "react-chartjs-2";
 import GooeyNav from "./GooeyNav";
 import { PENDING_PREVIEW_LIMIT, type DashboardRange, type DashboardStats } from "../app/lib/dashboard-types";
-import { motion, MotionConfig, useReducedMotion } from "motion/react";
+import { motion, MotionConfig, useAnimate, useReducedMotion } from "motion/react";
 import type { LucideIcon } from "lucide-react";
 import {
   Activity, AlertCircle, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3,
@@ -373,6 +373,9 @@ type Conversation = {
   }>;
 };
 
+const chatRevealSpring = { type: "spring", stiffness: 430, damping: 31, mass: 0.7 } as const;
+const chatBottomThreshold = 48;
+
 function LiveConversation({ inquiryId, accessToken, onSent }: {
   inquiryId: string | null; accessToken: string; onSent: () => void;
 }) {
@@ -383,6 +386,55 @@ function LiveConversation({ inquiryId, accessToken, onSent }: {
   const [error, setError] = useState('');
   const requestId = useRef(0);
   const sendId = useRef<string | null>(null);
+  const [messageArea, animateBubble] = useAnimate<HTMLDivElement>();
+  const reducedMotion = useReducedMotion();
+  const seenMessageIds = useRef<Set<string> | null>(null);
+  const nearBottom = useRef(true);
+  const lastScrollTop = useRef(0);
+  const pendingReply = useRef<{
+    text: string; confirmed: boolean; appeared: boolean; follow: boolean; expiresAt: number;
+  } | null>(null);
+  const fetchedMessages = conversation?.messages;
+  const messages = useMemo(() => fetchedMessages && Array.from(
+    new Map(fetchedMessages.map(message => [message.id, message])).values(),
+  ), [fetchedMessages]);
+
+  useLayoutEffect(() => {
+    const area = messageArea.current;
+    if (!area || !messages) return;
+    const initialLoad = seenMessageIds.current === null;
+    const seen = seenMessageIds.current ?? new Set<string>();
+    const arrivals = new Set<string>();
+    if (pendingReply.current && performance.now() > pendingReply.current.expiresAt) pendingReply.current = null;
+    const reply = pendingReply.current;
+
+    for (const message of messages) {
+      if (seen.has(message.id)) continue;
+      seen.add(message.id);
+      if (initialLoad) continue;
+      arrivals.add(message.id);
+      // The send response and history use different IDs. Match the confirmed text only against new dashboard replies.
+      if (reply && message.direction === "outbound" && message.source === "manual_dashboard" && message.body === reply.text) {
+        reply.appeared = true;
+      }
+    }
+    seenMessageIds.current = seen;
+
+    if (!reducedMotion && arrivals.size) {
+      for (const bubble of area.querySelectorAll<HTMLElement>("[data-message-id]")) {
+        if (arrivals.has(bubble.dataset.messageId ?? "")) {
+          void animateBubble(bubble, { opacity: [0.82, 1], scale: [0.97, 1], y: [5, 0] }, chatRevealSpring);
+        }
+      }
+    }
+
+    const confirmedReplyAppeared = reply?.confirmed && reply.appeared;
+    if (confirmedReplyAppeared) pendingReply.current = null;
+    if (initialLoad || (confirmedReplyAppeared && reply.follow) || (arrivals.size > 0 && nearBottom.current)) {
+      area.scrollTo({ top: area.scrollHeight, behavior: initialLoad || reducedMotion ? "instant" : "smooth" });
+      lastScrollTop.current = area.scrollTop;
+    }
+  }, [messages, messageArea, animateBubble, reducedMotion]);
 
   const reload = useCallback(async () => {
     if (!inquiryId) return;
@@ -419,6 +471,8 @@ function LiveConversation({ inquiryId, accessToken, onSent }: {
     const text = draft.trim();
     if (!inquiryId || !text || sending) return;
     sendId.current ??= crypto.randomUUID();
+    const reply = { text, confirmed: false, appeared: false, follow: true, expiresAt: performance.now() + 30_000 };
+    pendingReply.current = reply;
     setSending(true);
     setError('');
     try {
@@ -430,11 +484,13 @@ function LiveConversation({ inquiryId, accessToken, onSent }: {
       });
       const data: { success?: boolean; error?: string } = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || 'Could not send reply');
+      reply.confirmed = true;
       sendId.current = null;
       setDraft('');
       await reload();
       onSent();
     } catch (cause) {
+      if (pendingReply.current === reply) pendingReply.current = null;
       setError(cause instanceof Error ? cause.message : 'Reply status unknown. Refresh the chat.');
     } finally { setSending(false); }
   }
@@ -443,7 +499,9 @@ function LiveConversation({ inquiryId, accessToken, onSent }: {
     ? conversation.inquiry.thi_customers[0] : conversation.inquiry.thi_customers);
   const blocked = conversation?.inquiry.status === 'bot_active' || conversation?.inquiry.status === 'resolved';
   return (
-    <section id="live-conversation" className={styles.panel} aria-label="Live Conversation">
+    <motion.section id="live-conversation" className={styles.panel} aria-label="Live Conversation"
+      initial={inquiryId && !reducedMotion ? { opacity: 0.82, y: 8, scale: 0.985 } : false}
+      animate={{ opacity: 1, y: 0, scale: 1 }} transition={chatRevealSpring}>
       <div className={styles.panelHeading}>
         <h2><MessageCircle size={21} /> Live Conversation</h2>
         <span className={styles.panelHint}>{inquiryId ? 'Recent messages · live updates' : 'Choose a pending chat'}</span>
@@ -462,9 +520,17 @@ function LiveConversation({ inquiryId, accessToken, onSent }: {
             <span className={styles.chatMode}>{conversation?.inquiry.status === 'bot_active' ? 'Bot active' : conversation?.inquiry.status === 'resolved' ? 'Resolved' : 'Human conversation'}</span>
           </div>
           {conversation?.inquiry.product_interest && <p className={styles.chatInterest}>Interest: {conversation.inquiry.product_interest}</p>}
-          <div className={styles.chatMessages} role="log" aria-live="polite" aria-label="Recent WhatsApp messages">
-            {conversation?.messages.map(message => (
-              <div key={message.id} className={`${styles.chatBubble} ${message.direction === 'outbound' ? styles.chatOutgoing : styles.chatIncoming}`}>
+          <div ref={messageArea} className={styles.chatMessages} role="log" aria-live="polite" aria-label="Recent WhatsApp messages"
+            onScroll={({ currentTarget: area }) => {
+              const top = area.scrollTop;
+              nearBottom.current = area.scrollHeight - area.clientHeight - top <= chatBottomThreshold;
+              if (pendingReply.current && !nearBottom.current && Math.abs(top - lastScrollTop.current) > 1) {
+                pendingReply.current.follow = false;
+              }
+              lastScrollTop.current = top;
+            }}>
+            {messages?.map(message => (
+              <div key={message.id} data-message-id={message.id} className={`${styles.chatBubble} ${message.direction === 'outbound' ? styles.chatOutgoing : styles.chatIncoming}`}>
                 <div>{message.body || (message.media_type ? `[${message.media_type}]` : 'Message')}</div>
                 <small>{message.direction === 'outbound' ? message.source === 'bot' ? 'Bot' : message.source === 'manual_phone' ? 'Sales · phone' : message.source === 'manual_dashboard' ? 'Sales · dashboard' : 'Outgoing' : 'Customer'} · {new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Colombo', hour: '2-digit', minute: '2-digit' }).format(new Date(message.whatsapp_at || message.observed_at))}</small>
               </div>
@@ -486,7 +552,7 @@ function LiveConversation({ inquiryId, accessToken, onSent }: {
           <p className={styles.chatNotice}>Text only. Replies are sent through the linked WhatsApp account and recorded in this chat.</p>
         </div>
       )}
-    </section>
+    </motion.section>
   );
 }
 
@@ -560,7 +626,7 @@ function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange, sel
                       <div className={styles.contactActions}>
                         <button className={styles.contactLink} type="button" title="Open chat" onClick={() => {
                           onOpenChat(item.id);
-                          document.getElementById('live-conversation')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                          document.getElementById('live-conversation')?.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'nearest' });
                         }} aria-label={`Open dashboard chat with ${item.name}`}>
                           <MessageCircle size={16} aria-hidden="true" />
                         </button>

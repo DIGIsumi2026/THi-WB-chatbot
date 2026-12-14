@@ -150,9 +150,9 @@
 .chatMode {margin-left:auto;padding:6px 8px;border-radius:12px;background:#fff0dc;color:#985c13;font-size:10px;font-weight:700;white-space:nowrap;}
 .chatInterest {margin:0;color:#516274;font-size:11px;}
 .chatMessages {display:flex;flex-direction:column;gap:9px;min-height:225px;max-height:350px;overflow:auto;padding:12px 8px;background:#f8fafb;border:1px solid #ecf0f3;border-radius:12px;}
-.chatBubble {max-width:85%;padding:9px 11px;border-radius:12px;overflow-wrap:anywhere;font-size:12px;line-height:1.45;}
+.chatBubble {flex:none;max-width:85%;padding:9px 11px;border-radius:12px;overflow-wrap:anywhere;font-size:12px;line-height:1.45;transform-origin:bottom left;}
 .chatIncoming {align-self:flex-start;background:#e9eef3;color:#203040;border-bottom-left-radius:3px;}
-.chatOutgoing {align-self:flex-end;background:#d9f6e6;color:#163f2c;border-bottom-right-radius:3px;}
+.chatOutgoing {align-self:flex-end;background:#d9f6e6;color:#163f2c;border-bottom-right-radius:3px;transform-origin:bottom right;}
 .chatBubble small {display:block;margin-top:5px;text-align:right;color:#647489;font-size:10px;}
 .chatFeedback {align-self:center;color:#77899a;font-size:11px;}
 .chatComposer {display:flex;align-items:center;gap:7px;}
