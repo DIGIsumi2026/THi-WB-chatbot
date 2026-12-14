@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowDown, ArrowLeft, MessageCircle, Search, Send } from 'lucide-react'
+import { ArrowDown, ArrowLeft, LoaderCircle, MessageCircle, Search, SendHorizontal } from 'lucide-react'
 import styles from './LiveInbox.module.css'
 
 export type InboxItem = {
@@ -355,9 +355,11 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
               onChange={event => { setDraft(event.target.value); sendKey.current = null; setChatError('') }}
               disabled={sending || selected.status === 'bot_active' || selected.status === 'resolved'}
               placeholder={selected.status === 'bot_active' ? 'Customer is using /bot' : selected.status === 'resolved' ? 'This inquiry is resolved' : 'Type a text reply…'} />
-            <button type="submit" disabled={sending || !draft.trim() || selected.status === 'bot_active' || selected.status === 'resolved'}>
-              <Send size={17} /> {sending ? 'Sending…' : 'Send'}
+            <button type="submit" aria-label="Send message" title={sending ? 'Sending…' : 'Send message'}
+              disabled={sending || !draft.trim() || selected.status === 'bot_active' || selected.status === 'resolved'}>
+              {sending ? <LoaderCircle size={18} aria-hidden="true" /> : <SendHorizontal size={18} aria-hidden="true" />}
             </button>
+            <span className={styles.srOnly} role="status">{sending ? 'Sending message…' : ''}</span>
           </form>
           {chatError && <p className={styles.error} role="alert">{chatError} <button type="button" onClick={() => void loadLatest(selected.customer_id, false)}>Refresh chat</button></p>}
           <p className={styles.notice}>Text only. Sent replies also appear in the linked WhatsApp chat.</p>

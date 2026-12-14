@@ -15,7 +15,7 @@
 .contact:hover, .active { background:#eaf7ef; }
 .urgent { background:#fff0f0; }
 .urgent:hover, .urgent.active { background:#fce2e4; }
-.contact:focus-visible, .contactList:focus-visible, .transcript:focus-visible, .jumpToLatest:focus-visible, .back:focus-visible, .composer button:focus-visible, .loadMore:focus-visible { outline:2px solid #14844e; outline-offset:-2px; }
+.contact:focus-visible, .contactList:focus-visible, .transcript:focus-visible, .jumpToLatest:focus-visible, .back:focus-visible, .loadMore:focus-visible { outline:2px solid #14844e; outline-offset:-2px; }
 .avatar { display:grid; place-items:center; width:42px; height:42px; border-radius:50%; flex:none; background:#d6f2e3; color:#08784a; font-weight:800; }
 .contactText { display:grid; flex:1; min-width:0; gap:5px; }
 .contactText strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
@@ -38,11 +38,13 @@
 .inbound { margin-right:auto; border-bottom-left-radius:5px; background:#fff; }
 .outbound { margin-left:auto; border-bottom-right-radius:5px; background:#dcf6e6; }
 .bubble small { align-self:flex-end; padding-top:6px; color:#627989; font-size:10px; }
-.composer { display:flex; gap:10px; padding:15px 20px 5px; background:#fff; }
+.composer { display:flex; align-items:center; gap:10px; padding:15px 20px 5px; background:#fff; }
 .composer input { flex:1; min-width:0; padding:11px 13px; border:1px solid #d4e1e7; border-radius:10px; outline:none; color:#10283a; }
 .composer input:focus { border-color:#008c52; box-shadow:0 0 0 2px #d8f4e4; }
-.composer button { display:flex; align-items:center; justify-content:center; gap:8px; padding:0 17px; border:0; border-radius:10px; background:#00884d; color:white; font-weight:700; cursor:pointer; }
-.composer button:disabled { opacity:.5; cursor:not-allowed; }
+.composer button { display:grid; place-items:center; flex:none; width:44px; height:44px; padding:0; border:0; border-radius:50%; background:#00844c; color:#fff; cursor:pointer; }
+.composer button:hover:not(:disabled) { background:#006e40; }
+.composer button:focus-visible { outline:2px solid #00844c; outline-offset:2px; }
+.composer button:disabled { opacity:.55; cursor:not-allowed; }
 .notice { margin:0; padding:8px 21px 14px; background:#fff; color:#748898; font-size:11px; }
 .error { padding:8px 16px; color:#b33b3f; font-size:12px; }
 .error button { border:0; background:transparent; color:inherit; text-decoration:underline; cursor:pointer; }
