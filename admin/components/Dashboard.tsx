@@ -219,8 +219,8 @@ const InquiryStatusChart = memo(function InquiryStatusChart({ bot, human, pendin
   );
 });
 
-function Header({ title, onOpenNav, onRefresh, refreshing }: {
-  title: string; onOpenNav: () => void; onRefresh: () => void; refreshing: boolean;
+function Header({ title, compact, onOpenNav, onRefresh, refreshing }: {
+  title: string; compact: boolean; onOpenNav: () => void; onRefresh: () => void; refreshing: boolean;
 }) {
   const [date, setDate] = useState("—");
   useEffect(() => {
@@ -236,15 +236,15 @@ function Header({ title, onOpenNav, onRefresh, refreshing }: {
   }, []);
 
   return (
-    <header className={styles.header}>
+    <header className={compact ? `${styles.header} ${styles.inboxHeader}` : styles.header}>
       <div className={styles.headerTitleWrap}>
         <button type="button" className={styles.mobileMenu} onClick={onOpenNav} aria-label="Open navigation">
           <Menu size={23} />
         </button>
-        <div>
+        {!compact && <div>
           <h1>{title}</h1>
           <p>WhatsApp inquiries | Customer engagement | Sales response performance</p>
-        </div>
+        </div>}
       </div>
       <div className={styles.headerActions}>
         <time className={styles.dateChip}><CalendarDays size={17} aria-hidden="true" /> {date}</time>
@@ -706,6 +706,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
     catch { /* The sidebar still works without persistence. */ }
   };
   const currentLabel = active === "overview" ? "Sales Overview" : dashboardNavigation.find((x) => x.key === active)?.label || "Dashboard";
+  const showInbox = active === "inbox";
 
   return (
   <MotionConfig reducedMotion="user">
@@ -721,15 +722,19 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
         inboxUnread={inbox.totalUnread}
       />
 
-      <main className={styles.main}>
+      <main className={showInbox ? `${styles.main} ${styles.inboxMain}` : styles.main}>
         <Header
           title={currentLabel}
+          compact={showInbox}
           onOpenNav={() => setMobileOpen(true)}
-          onRefresh={onRefresh}
+          onRefresh={() => {
+            if (showInbox) void inbox.refresh();
+            onRefresh();
+          }}
           refreshing={!!isLoading}
         />
 
-        <div
+        {!showInbox && <div
           className={`${styles.demoNotice} ${statusMessage ? styles.noticeError : ""}`}
           role={statusMessage ? "alert" : "status"}
         >
@@ -744,7 +749,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
                     minute: "2-digit",
                   }).format(new Date(liveData.refreshedAt))} SL time`
                 : "No authorized data loaded. No sample statistics are shown.")}
-        </div>
+        </div>}
 
         {active === "overview" ? (
           <OverviewPreview
@@ -759,8 +764,8 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
             onOpenInbox={() => setActive("inbox")}
             onSent={onSent}
           />
-        ) : active === "inbox" ? (
-          <LiveInbox accessToken={accessToken} inbox={inbox} onSent={onSent} />
+        ) : showInbox ? (
+          <LiveInbox accessToken={accessToken} inbox={inbox} nowMs={nowMs} onSent={onSent} />
         ) : (
           <section className={styles.emptyPage}>
             <div className={styles.emptyPageIcon}><ArrowRight size={28} /></div>
