@@ -9,8 +9,8 @@ import { motion, MotionConfig, useReducedMotion } from "motion/react";
 import type { LucideIcon } from "lucide-react";
 import {
   Activity, AlertCircle, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3,
-  CalendarDays, CheckCircle2, Clock3, Menu, MessageCircle,
-  ShieldCheck, Timer, UsersRound, X, Send, RefreshCw,
+  CalendarDays, CheckCircle2, Clock3, LoaderCircle, Menu, MessageCircle,
+  ShieldCheck, Timer, UsersRound, X, SendHorizontal, RefreshCw,
 } from "lucide-react";
 import DashboardSidebar, { dashboardNavigation, type DashboardSection } from "./DashboardSidebar";
 import styles from "./Dashboard.module.css";
@@ -476,7 +476,11 @@ function LiveConversation({ inquiryId, accessToken, onSent }: {
             <label className={styles.srOnly} htmlFor="thi-chat-reply">Text reply to customer</label>
             <input id="thi-chat-reply" value={draft} maxLength={3000} placeholder={blocked ? 'Customer is using the bot or chat is resolved' : 'Reply to customer…'}
               disabled={!conversation || blocked || sending} onChange={event => { setDraft(event.target.value); sendId.current = null; setError(''); }} />
-            <button type="submit" disabled={!conversation || blocked || sending || !draft.trim()}><Send size={16} /> {sending ? 'Sending…' : 'Send'}</button>
+            <button type="submit" aria-label="Send message" title={sending ? 'Sending…' : 'Send message'}
+              disabled={!conversation || blocked || sending || !draft.trim()}>
+              {sending ? <LoaderCircle size={18} aria-hidden="true" /> : <SendHorizontal size={18} aria-hidden="true" />}
+            </button>
+            <span className={styles.srOnly} role="status">{sending ? 'Sending message…' : ''}</span>
           </form>
           {error && <p className={styles.chatError} role="alert">{error} <button type="button" onClick={() => void reload()}>Refresh chat</button></p>}
           <p className={styles.chatNotice}>Text only. Replies are sent through the linked WhatsApp account and recorded in this chat.</p>
