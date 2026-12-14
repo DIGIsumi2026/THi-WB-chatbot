@@ -48,7 +48,7 @@
 .header p {margin:6px 0 0;color:#64758a;font-size:13px;line-height:1.5;}
 .headerActions {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px;}
 .dateChip,.demoChip,.botChip {display:inline-flex;align-items:center;gap:8px;padding:11px 12px;white-space:nowrap;font-size:12px;font-weight:700;border-radius:10px;}
-.dateChip {background:#fff;border:1px solid #dbe4ec;color:#223449;}
+.dateChip {background:#fff;border:1px solid #dbe4ec;color:#223449;font-size:14px;font-weight:600;}
 .demoChip {background:#fff8e7;color:#a5670e;border:1px solid #f4d9a7;}
 .botChip {background:#edf9f1;color:#06783a;border:1px solid #b7dfc7;}
 .mobileMenu {display:none;padding:7px;border:1px solid #e0e8ef;border-radius:8px;background:#fff;color:#203849;cursor:pointer;}

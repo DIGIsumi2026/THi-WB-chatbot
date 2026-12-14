@@ -74,6 +74,15 @@
 .navCount { display: grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 999px; background: #fbe5e5; color: #bc4242; font-size: 11px; }
 .sidebarFooter { margin-top: auto; display: flex; flex-direction: column; gap: 7px; padding-top: 12px; border-top: 1px solid #e7eeeb; }
 .toggleButton { color: #637b73; }
+.toggleIcon { display: grid; place-items: center; flex: none; }
+.toggleIcon svg { grid-area: 1 / 1; }
+.expandIcon,
+.toggleButton[aria-expanded="false"] .collapseIcon { opacity: 0; transform: scale(.8); }
+.collapseIcon,
+.toggleButton[aria-expanded="false"] .expandIcon { opacity: 1; transform: scale(1); }
+@media (prefers-reduced-motion: no-preference) {
+  .toggleIcon svg { transition: opacity .2s ease, transform .32s cubic-bezier(.22, 1, .36, 1); }
+}
 .profileRow { display: flex; align-items: center; gap: 11px; min-height: 51px; padding: 5px 12px; white-space: nowrap; }
 .profileAvatar { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 11px; background: #dcf4e7; color: #096c45; font-weight: 800; }
 .profileDetails strong, .profileDetails small { display: block; }

@@ -4,8 +4,8 @@ import { useState } from "react";
 import Image from "next/image";
 import { motion } from "motion/react";
 import {
-  BarChart3, ChevronLeft, ChevronRight, Headphones, LayoutDashboard,
-  LogOut, MessagesSquare, Package, Settings2, UsersRound,
+  BarChart3, Headphones, LayoutDashboard,
+  LogOut, MessagesSquare, Package, PanelLeft, PanelLeftDashed, Settings2, UsersRound,
   type LucideIcon,
 } from "lucide-react";
 import { imageAssets } from "../assets/imageassets";
@@ -72,7 +72,10 @@ export default function DashboardSidebar({
             onClick={() => { setHoverLock(true); onToggle(); }}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-expanded={!collapsed} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
-            {collapsed ? <ChevronRight size={20} aria-hidden="true" /> : <ChevronLeft size={20} aria-hidden="true" />}
+            <span className={styles.toggleIcon} aria-hidden="true">
+              <PanelLeft size={20} className={styles.collapseIcon} />
+              <PanelLeftDashed size={20} className={styles.expandIcon} />
+            </span>
             <span className={styles.footerLabel}>{collapsed ? "Expand sidebar" : "Collapse sidebar"}</span>
           </button>
           <div className={styles.profileRow} title={collapsed ? "THi Admin" : undefined}>

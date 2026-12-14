@@ -244,7 +244,7 @@ function Header({ title, onOpenNav, onRefresh, refreshing }: {
         </div>
       </div>
       <div className={styles.headerActions}>
-        <time className={styles.dateChip}><CalendarDays size={17} aria-hidden="true" /> {date} SL</time>
+        <time className={styles.dateChip}><CalendarDays size={17} aria-hidden="true" /> {date}</time>
         <span className={styles.botChip}><Activity size={17} /> Bot trigger: /bot</span>
         <motion.button type="button" className={styles.refreshButton} onClick={onRefresh}
           whileHover={{ scale: 1.06 }} whileTap={{ scale: 0.92 }}
