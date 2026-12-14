@@ -76,11 +76,17 @@
 .panelHint {display:inline-flex;border-radius:7px;background:#f0f5f8;color:#657789;padding:6px 8px;font-size:11px;font-weight:600;white-space:nowrap;}
 .chartHeading {flex-wrap:wrap;}
 .chartSubtitle {margin:-6px 0 16px;color:#718093;font-size:11px;}
-.chartFilters {display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid #e3e9ee;border-radius:10px;background:#f8fafb;}
-.chartFilter {border:0;border-radius:8px;background:transparent;color:#314154;padding:8px 10px;white-space:nowrap;font-size:11px;cursor:pointer;}
-.chartFilter:hover {background:#e8f3ed;}
-.chartFilter:focus-visible {outline:2px solid #14985b;outline-offset:2px;}
-.chartFilterActive,.chartFilterActive:hover {background:#007e43;color:#fff;box-shadow:0 3px 8px rgba(0,105,57,.2);font-weight:700;}
+.chartFilters:global(.gooey-nav) {
+  --gn-pad:3px;
+  --gn-gap:2px;
+  --gn-font:11px;
+  --gn-x:10px;
+  --gn-y:8px;
+  color:#000000;
+  background-color:#FFFFFF;
+  border:1px solid #000000;
+}
+.chartFilters:global(.gooey-nav) button:global(.gooey-nav__link) {color:#000004;}
 .chartViewport {min-width:0;overflow-x:auto;overflow-y:hidden;}
 .chartPlot {position:relative;width:100%;min-width:270px;height:254px;}
 .chartEmpty {min-height:254px;display:grid;place-items:center;color:#758698;font-size:12px;}
@@ -196,8 +202,7 @@
   .panel {padding:16px 12px;}
   .panelHeading h2 {font-size:15px;}
   .lowerGrid .panelHeading {flex-wrap:wrap;}
-  .chartFilters {max-width:100%;}
-  .chartFilter {padding:7px 8px;font-size:10px;}
+  .chartFilters:global(.gooey-nav) {--gn-font:10px;--gn-x:8px;--gn-y:7px;}
   .donutRow {gap:14px;}
   .donutChart {width:145px;height:145px;}
   .donutCenter {width:96px;height:96px;}

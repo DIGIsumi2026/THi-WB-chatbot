@@ -3,6 +3,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ArcElement, CategoryScale, Chart as ChartJS, Filler, LinearScale, LineElement, PointElement, Tooltip, type ChartOptions, type Plugin } from "chart.js";
 import { Doughnut, Line } from "react-chartjs-2";
+import GooeyNav from "./GooeyNav";
 import { PENDING_PREVIEW_LIMIT, type DashboardRange, type DashboardStats } from "../app/lib/dashboard-types";
 import { motion, MotionConfig, useReducedMotion } from "motion/react";
 import type { LucideIcon } from "lucide-react";
@@ -238,9 +239,8 @@ function Header({ title, onOpenNav, onRefresh, refreshing }: {
           <Menu size={23} />
         </button>
         <div>
-          <div className={styles.eyebrow}>THi / Dashboard</div>
           <h1>{title}</h1>
-          <p>WhatsApp inquiries, customer engagement and sales response performance.</p>
+          <p>WhatsApp inquiries | Customer engagement | Sales response performance</p>
         </div>
       </div>
       <div className={styles.headerActions}>
@@ -511,14 +511,11 @@ function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange, sel
         <section className={styles.panel}>
           <div className={`${styles.panelHeading} ${styles.chartHeading}`}>
             <h2><BarChart3 size={21} /> Daily Inquiries</h2>
-            <div className={styles.chartFilters} role="group" aria-label="Daily inquiries date range">
-              {chartRanges.map(option => (
-                <button key={option.value} type="button" className={`${styles.chartFilter} ${range === option.value ? styles.chartFilterActive : ''}`}
-                  aria-pressed={range === option.value} onClick={() => onRangeChange(option.value)}>
-                  {option.label}
-                </button>
-              ))}
-            </div>
+            <GooeyNav items={chartRanges} activeIndex={chartRanges.findIndex(option => option.value === range)}
+              onChange={index => onRangeChange(chartRanges[index].value)} ariaLabel="Daily inquiries date range"
+              className={styles.chartFilters} theme="light" size="md" frame color="#007e43" activeTextColor="#fff"
+              particleCount={15} spread={56} animationTime={600} timeVariance={300}
+              gooeyness={0.5} wobble={0.5} hoverEffect />
           </div>
           <p className={styles.chartSubtitle}>Inquiries with customer messages · Colombo time</p>
           {chart.length ? (
