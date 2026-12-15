@@ -669,7 +669,7 @@ function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange, sel
   );
 }
 
-export default function DashboardStep2({ liveData, isLoading, range, onRangeChange, accessToken, onSent, onRefresh, onSignOut, statusMessage }: {
+export default function DashboardStep2({ liveData, isLoading, range, onRangeChange, accessToken, onSent, onRefresh, onSignOut, onSessionExpired, statusMessage }: {
   liveData: DashboardStats | null;
   isLoading?: boolean;
   range: DashboardRange;
@@ -678,16 +678,35 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   onSent: () => void;
   onRefresh: () => void;
   onSignOut: () => void;
+  onSessionExpired?: (token: string) => void;
   statusMessage?: string;
 }) {
-  const [active, setActive] = useState<DashboardSection>("overview");
+  const [active, setActive] = useState<DashboardSection | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [selectedInquiryId, setSelectedInquiryId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
 
   //live-chat
-  const inbox= useLiveInbox(accessToken);
+  const inbox = useLiveInbox(accessToken, onSessionExpired);
+
+  useEffect(() => {
+    const restoreSection = () => {
+      const section = new URLSearchParams(window.location.search).get("section");
+      setActive(dashboardNavigation.find(item => item.key === section)?.key ?? "overview");
+    };
+    restoreSection();
+    window.addEventListener("popstate", restoreSection);
+    return () => window.removeEventListener("popstate", restoreSection);
+  }, []);
+
+  function selectSection(section: DashboardSection) {
+    if (section === active) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("section", section);
+    window.history.pushState(null, "", url);
+    setActive(section);
+  }
   
   useEffect(() => {
     const updateClock = () => setNowMs(Date.now());
@@ -707,13 +726,14 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   };
   const currentLabel = active === "overview" ? "Sales Overview" : dashboardNavigation.find((x) => x.key === active)?.label || "Dashboard";
   const showInbox = active === "inbox";
+  if (active === null) return <div className={styles.shell} aria-busy="true" />;
 
   return (
   <MotionConfig reducedMotion="user">
     <div className={styles.shell}>
       <DashboardSidebar
         active={active}
-        onSelect={setActive}
+        onSelect={selectSection}
         mobileOpen={mobileOpen}
         onClose={() => setMobileOpen(false)}
         onSignOut={onSignOut}
@@ -761,17 +781,25 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
             selectedInquiryId={selectedInquiryId}
             accessToken={accessToken}
             onOpenChat={setSelectedInquiryId}
-            onOpenInbox={() => setActive("inbox")}
+            onOpenInbox={() => selectSection("inbox")}
             onSent={onSent}
           />
         ) : showInbox ? (
-          <LiveInbox accessToken={accessToken} inbox={inbox} nowMs={nowMs} onSent={onSent} />
+          <div className={styles.inboxContent}>
+            {(inbox.error || statusMessage) && (
+              <p className={styles.inboxRetry} role="status">
+                {inbox.error || statusMessage}{" "}
+                <button type="button" onClick={() => { void inbox.refresh(); onRefresh(); }}>Retry</button>
+              </p>
+            )}
+            <LiveInbox accessToken={accessToken} inbox={inbox} nowMs={nowMs} onSent={onSent} />
+          </div>
         ) : (
           <section className={styles.emptyPage}>
             <div className={styles.emptyPageIcon}><ArrowRight size={28} /></div>
             <h2>{currentLabel}</h2>
             <p>This section will be implemented in the next development steps. The navigation is ready.</p>
-            <button type="button" onClick={() => setActive("overview")}>Back to Overview</button>
+            <button type="button" onClick={() => selectSection("overview")}>Back to Overview</button>
           </section>
         )}
       </main>

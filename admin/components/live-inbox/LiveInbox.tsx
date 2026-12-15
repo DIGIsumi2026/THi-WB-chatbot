@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowDown, ArrowLeft, LoaderCircle, MessageCircle, Search, SendHorizontal } from 'lucide-react'
 import { motion, useAnimate, useReducedMotion } from 'motion/react'
+import { DashboardRequestError, getDashboardJson, isConnectionFailure } from '../../app/lib/request-retry'
 import styles from './LiveInbox.module.css'
 
 export type InboxItem = {
@@ -37,38 +38,55 @@ async function readResponse<T>(response: Response): Promise<T> {
   return result as T
 }
 
-export function useLiveInbox(accessToken: string) {
+export function useLiveInbox(accessToken: string, onSessionExpired?: (token: string) => void) {
   const [items, setItems] = useState<InboxItem[]>([])
   const [totalUnread, setTotalUnread] = useState(0)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
-  const request = useRef(0)
+  const request = useRef<AbortController | null>(null)
 
   const refresh = useCallback(async () => {
-    const id = ++request.current
+    if (request.current) return
+    const controller = new AbortController()
+    const { signal } = controller
+    request.current = controller
     try {
-      const response = await fetch('/api/inbox', {
-        headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store',
-      })
-      const result = await readResponse<{ items: InboxItem[]; totalUnread: number }>(response)
-      if (request.current === id) {
+      const result = await getDashboardJson<{ items: InboxItem[]; totalUnread: number }>('/api/inbox', accessToken, signal)
+      if (!signal.aborted) {
         setItems(result.items)
         setTotalUnread(result.totalUnread)
         setError('')
       }
     } catch (cause) {
-      if (request.current === id) setError(cause instanceof Error ? cause.message : 'Inbox unavailable')
+      if (signal.aborted) return
+      if (cause instanceof DashboardRequestError && (cause.status === 401 || cause.status === 403)) {
+        setItems([])
+        setTotalUnread(0)
+        if (cause.status === 401) onSessionExpired?.(accessToken)
+      }
+      setError(isConnectionFailure(cause) ? 'Inbox connection interrupted. Retrying on the next refresh.' :
+        cause instanceof DashboardRequestError ? cause.message : 'Inbox unavailable')
     } finally {
-      if (request.current === id) setLoading(false)
+      if (request.current === controller) {
+        request.current = null
+        setLoading(false)
+      }
     }
-  }, [accessToken])
+  }, [accessToken, onSessionExpired])
 
   useEffect(() => {
     void refresh()
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') void refresh()
     }, 10000)
-    return () => { window.clearInterval(interval); request.current += 1 }
+    const onOnline = () => { void refresh() }
+    window.addEventListener('online', onOnline)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener('online', onOnline)
+      request.current?.abort()
+      request.current = null
+    }
   }, [refresh])
 
   return { items, totalUnread, error, loading, refresh }
@@ -101,6 +119,7 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
   const [sending, setSending] = useState(false)
   const [showLatest, setShowLatest] = useState(false)
   const sequence = useRef(0)
+  const latestFetch = useRef<AbortController | null>(null)
   const readCursor = useRef<string | null>(null)
   const sendKey = useRef<string | null>(null)
   const reducedMotion = useReducedMotion()
@@ -220,13 +239,15 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
   }, [accessToken, inbox.refresh, selectedId])
 
   const loadLatest = useCallback(async (customerId: string, initial: boolean) => {
+    if (latestFetch.current) return
+    const controller = new AbortController()
+    latestFetch.current = controller
     const request = ++sequence.current
     if (initial) setLoadingMessages(true)
     try {
-      const response = await fetch(`/api/inbox/${customerId}/messages`, {
-        headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store',
-      })
-      const result = await readResponse<{ messages: ChatMessage[]; hasMore: boolean }>(response)
+      const result = await getDashboardJson<{ messages: ChatMessage[]; hasMore: boolean }>(
+        `/api/inbox/${customerId}/messages`, accessToken, controller.signal,
+      )
       if (request !== sequence.current) return
       const seen = seenMessages.current ?? new Set<string>()
       for (const message of result.messages) {
@@ -249,8 +270,12 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
       const newest = result.messages.at(-1)
       if (newest && document.visibilityState === 'visible') void markRead(customerId, newest)
     } catch (cause) {
-      if (request === sequence.current) setChatError(cause instanceof Error ? cause.message : 'Could not load chat')
+      if (!controller.signal.aborted && request === sequence.current) {
+        setChatError(isConnectionFailure(cause) ? 'Chat connection interrupted. Retrying on the next refresh.' :
+          cause instanceof Error ? cause.message : 'Could not load chat')
+      }
     } finally {
+      if (latestFetch.current === controller) latestFetch.current = null
       if (initial && request === sequence.current) setLoadingMessages(false)
     }
   }, [accessToken, markRead])
@@ -275,7 +300,12 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') void loadLatest(selectedId, false)
     }, 5000)
-    return () => { window.clearInterval(interval); sequence.current += 1 }
+    return () => {
+      window.clearInterval(interval)
+      latestFetch.current?.abort()
+      latestFetch.current = null
+      sequence.current += 1
+    }
   }, [selectedId, loadLatest])
 
   // returning to a backgrounded tab should reveal and acknowledge new messages
@@ -389,7 +419,6 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
           })}
           {inbox.loading && !rows.length && <p className={styles.listNote}>Loading chats…</p>}
           {!inbox.loading && !rows.length && <p className={styles.listNote}>No conversations found.</p>}
-          {inbox.error && <p className={styles.error} role="alert">{inbox.error} <button type="button" onClick={() => void inbox.refresh()}>Retry</button></p>}
         </motion.div>
       </aside>
 

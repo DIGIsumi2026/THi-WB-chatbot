@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { readSupabase, requireStaff, staffRequestResponse } from '../../lib/staff-access'
 import { PENDING_PREVIEW_LIMIT, type DashboardRange, type DashboardStats } from '../../lib/dashboard-types'
 
 const COLOMBO_OFFSET_MS = 5.5 * 60 * 60 * 1000
@@ -19,27 +19,6 @@ function numberValue(v: unknown): number {
 }
 
 export async function GET(request: Request) {
-  const authHeader = request.headers.get('authorization') ?? ''
-  const token = /^Bearer\s+(.+)$/i.exec(authHeader)?.[1]
-  if (!token) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 })
-
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  if (!url || !anonKey) return NextResponse.json({ error: 'Supabase public configuration missing.' }, { status: 503 })
-
-  // A user-scoped client: RLS remains enforced. Never use service_role for browser reads.
-  const db = createClient(url, anonKey, {
-    global: { headers: { Authorization: `Bearer ${token}` } },
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-
-  const { data: identity, error: userError } = await db.auth.getUser(token)
-  if (userError || !identity.user) return NextResponse.json({ error: 'Session expired.' }, { status: 401 })
-
-  const { data: staff, error: staffError } = await db.from('thi_staff_profiles')
-    .select('id,role,is_active').eq('id', identity.user.id).maybeSingle()
-  if (staffError || !staff?.is_active) return NextResponse.json({ error: 'Not an authorized THi staff account.' }, { status: 403 })
-
   const requestedRange = new URL(request.url).searchParams.get('range') ?? '7d'
   if (requestedRange !== '7d' && requestedRange !== '30d' && requestedRange !== 'month') {
     return NextResponse.json({ error: 'Unknown chart range.' }, { status: 400 })
@@ -47,6 +26,7 @@ export async function GET(request: Request) {
   const range: DashboardRange = requestedRange
 
   try {
+    const db = await requireStaff(request)
     const { start, end } = sriLankaDayBounds()
     const startISO = start.toISOString()
     const endISO = end.toISOString()
@@ -55,29 +35,26 @@ export async function GET(request: Request) {
     const chartStart = new Date(start.getTime() - (days - 1) * 86400000).toISOString()
 
     const [summaryResult, dailyResult, botResult, humanResult, pendingResult, resolvedResult, pendingRows] = await Promise.all([
-      db.rpc('thi_dashboard_summary', { p_day_start: startISO, p_day_end: endISO }),
-      // Aggregate customer message activity inside Postgres. This avoids the
-      // Supabase per-request row cap and counts reopened conversations today.
-      db.rpc('thi_inquiry_daily_activity', { p_start: chartStart, p_end: endISO }),
-      db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'bot_active'),
-      db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'human_active'),
-      db.from('thi_pending_sales_inquiries')
+      readSupabase('dashboard-summary', () => db.rpc('thi_dashboard_summary', { p_day_start: startISO, p_day_end: endISO })),
+      // aggregate customer message activity inside Postgres. This avoids the
+      // supabase per-request row cap and counts reopened conversations today
+      readSupabase('dashboard-daily', () => db.rpc('thi_inquiry_daily_activity', { p_start: chartStart, p_end: endISO })),
+      readSupabase('dashboard-bot-count', () => db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'bot_active')),
+      readSupabase('dashboard-human-count', () => db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'human_active')),
+      readSupabase('dashboard-pending-count', () => db.from('thi_pending_sales_inquiries')
         .select('id,display_name,pending_message', { count: 'exact' })
-        .order('requested_at', { ascending: false }).order('id', { ascending: false }).limit(1),
-      db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'resolved'),
-      db.from('thi_pending_sales_inquiries')
+        .order('requested_at', { ascending: false }).order('id', { ascending: false }).limit(1)),
+      readSupabase('dashboard-resolved-count', () => db.from('thi_inquiries').select('id', { count: 'exact', head: true }).eq('status', 'resolved')),
+      readSupabase('dashboard-pending-rows', () => db.from('thi_pending_sales_inquiries')
         .select('id,status,product_interest,started_at,requested_at,display_name,phone,pending_message')
-        .order('requested_at', { ascending: true }).order('id', { ascending: true }).limit(PENDING_PREVIEW_LIMIT),
+        .order('requested_at', { ascending: true }).order('id', { ascending: true }).limit(PENDING_PREVIEW_LIMIT)),
     ])
 
-    const results = [summaryResult, dailyResult, botResult, humanResult, pendingResult, resolvedResult, pendingRows]
-    const firstError = results.find(r => r.error)?.error
-    if (firstError) throw new Error(firstError.message)
     const summary = (summaryResult.data ?? {}) as Record<string, unknown>
 
-    // New cases and active inquiry conversations are different metrics.
-    // Count each inquiry once per Colombo calendar day if it has at least one
-    // inbound customer message, even when the case was opened days ago.
+    // new cases and active inquiry conversations are different metrics
+    // count each inquiry once per Colombo calendar day if it has at least one
+    // inbound customer message, even when the case was opened days ago
     type DailyActivityRow = {
       activity_date: string
       inquiries: number | string
@@ -107,7 +84,7 @@ export async function GET(request: Request) {
         phone: row.phone?.trim() || null,
         product: row.product_interest || 'General inquiry',
         pendingMessage: row.pending_message?.trim() || null,
-        // In the pending queue this means when the customer last waited for sales.
+        // in the pending queue this means when the customer last waited for sales
         startedAt: row.requested_at || row.started_at,
         status: row.status,
       }
@@ -116,7 +93,7 @@ export async function GET(request: Request) {
     const pendingCount = pendingResult.count ?? 0
     const hiddenCount = pendingItems.length === PENDING_PREVIEW_LIMIT ? pendingCount - PENDING_PREVIEW_LIMIT : 0
     const latestPending = pendingResult.data?.[0]
-    // The reads can straddle a queue update. Never preview an inquiry already on screen.
+    // the reads can straddle a queue update. Never preview an inquiry already on screen
     const newestHidden = latestPending && !pendingItems.some(item => item.id === latestPending.id) ? {
       name: latestPending.display_name?.trim() || 'Unknown customer',
       pendingMessage: latestPending.pending_message?.trim() || null,
@@ -143,7 +120,6 @@ export async function GET(request: Request) {
     }
     return NextResponse.json(response, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
-    console.error('[THi Dashboard] Read-only query failed:', error)
-    return NextResponse.json({ error: 'Could not load dashboard data. Verify staff permissions and database migration.' }, { status: 500 })
+    return staffRequestResponse(error, 'Could not load dashboard data. Verify staff permissions and database migration.')
   }
 }
