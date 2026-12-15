@@ -18,6 +18,9 @@ import styles from "./Dashboard.module.css";
 //live-chat
 import LiveInbox, {useLiveInbox} from "./live-inbox/LiveInbox";
 
+//customer-page
+import CustomersPage from "./customers/CustomersPage";
+
 const metrics: {
   label: string;
   detail: string;
@@ -416,7 +419,7 @@ function LiveConversation({ inquiryId, accessToken, onSent }: {
       seen.add(message.id);
       if (initialLoad) continue;
       arrivals.add(message.id);
-      // The send response and history use different IDs. Match the confirmed text only against new dashboard replies.
+      // the send response and history use different IDs. Match the confirmed text only against new dashboard replies
       if (reply && message.direction === "outbound" && message.source === "manual_dashboard" && message.body === reply.text) {
         reply.appeared = true;
       }
@@ -590,7 +593,7 @@ function OverviewPreview({ liveData, isLoading, nowMs, range, onRangeChange, sel
               particleCount={15} spread={56} animationTime={600} timeVariance={300}
               gooeyness={0.5} wobble={0.5} hoverEffect />
           </div>
-          <p className={styles.chartSubtitle}>Inquiries with customer messages · Colombo time</p>
+          <p className={styles.chartSubtitle}>Inquiries with customer messages</p>
           {chart.length ? (
             <DailyInquiriesChart daily={chart} range={range} />
           ) : <div className={styles.chartEmpty}>{isLoading ? 'Loading live daily inquiries…' : 'Daily inquiries unavailable.'}</div>}
@@ -716,16 +719,19 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   }, []);
   useEffect(() => {
     try { setSidebarCollapsed(window.localStorage.getItem('thi-sidebar-collapsed') === 'true'); }
-    catch { /* Storage may be unavailable in private browsing. */ }
+    catch { /* storage may be unavailable in private browsing */ }
   }, []);
   const toggleSidebar = () => {
     const next = !sidebarCollapsed;
     setSidebarCollapsed(next);
     try { window.localStorage.setItem('thi-sidebar-collapsed', String(next)); }
-    catch { /* The sidebar still works without persistence. */ }
+    catch { /* the sidebar still works without persistence */ }
   };
   const currentLabel = active === "overview" ? "Sales Overview" : dashboardNavigation.find((x) => x.key === active)?.label || "Dashboard";
   const showInbox = active === "inbox";
+
+  //customer-page
+  const showCustomers = active === "customers";
   if (active === null) return <div className={styles.shell} aria-busy="true" />;
 
   return (
@@ -754,7 +760,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
           refreshing={!!isLoading}
         />
 
-        {!showInbox && <div
+        {!showInbox && !showCustomers && <div
           className={`${styles.demoNotice} ${statusMessage ? styles.noticeError : ""}`}
           role={statusMessage ? "alert" : "status"}
         >
@@ -794,6 +800,10 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
             )}
             <LiveInbox accessToken={accessToken} inbox={inbox} nowMs={nowMs} onSent={onSent} />
           </div>
+
+          //customers-page
+        ) : showCustomers ? (
+          <CustomersPage accessToken={accessToken} nowMs={nowMs} />
         ) : (
           <section className={styles.emptyPage}>
             <div className={styles.emptyPageIcon}><ArrowRight size={28} /></div>

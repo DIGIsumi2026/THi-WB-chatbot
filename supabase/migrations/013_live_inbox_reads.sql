@@ -1,4 +1,4 @@
--- run this after 0013 no messages are changed 
+--run this after 0013 no messages are changed 
 BEGIN;
 
 CREATE TABLE IF NOT EXISTS public.thi_inbox_reads (
