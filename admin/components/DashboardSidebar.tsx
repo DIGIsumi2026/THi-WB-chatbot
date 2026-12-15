@@ -38,7 +38,7 @@ export default function DashboardSidebar({
   onToggle: () => void;
   inboxUnread: number;
 }) {
-  // Clicking the toggle while hovered should collapse it immediately.
+  // clicking the toggle while hovered should collapse it immediately.
   const [hoverLock, setHoverLock] = useState(false);
 
   return (
