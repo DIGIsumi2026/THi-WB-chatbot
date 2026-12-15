@@ -59,25 +59,6 @@
   gap:15px;
 }
 .growthCard h2,.directory h2 {margin:0;}
-.filters {
-  display:flex;
-  flex:none;
-  gap:3px;
-  padding:3px;
-  border:1px solid #dae7e9;
-  border-radius:11px;
-  background:#eef4f7;
-}
-.filters button {
-  padding:8px 11px;
-  border:0;
-  border-radius:8px;
-  background:transparent;
-  color:#3d6070;
-  font-size:12px;
-  cursor:pointer;
-}
-.filters .selected {background:#008448;color:white;box-shadow:0 3px 8px #00754026;}
 .chartScroll {
   margin-top:17px;
   overflow-x:auto;
@@ -182,7 +163,6 @@
 }
 @media(max-width:620px) {
   .cardHead,.directoryHead {align-items:flex-start;flex-direction:column;}
-  .filters {width:100%;justify-content:space-between;}
   .search {width:100%;}
   .directoryFooter {flex-wrap:wrap;}
 }

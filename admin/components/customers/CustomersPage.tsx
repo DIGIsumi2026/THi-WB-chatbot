@@ -1,9 +1,12 @@
 'use client'
 
-import { memo, useCallback, useEffect, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BarElement, CategoryScale, Chart as ChartJS, LinearScale, Tooltip, type ChartOptions } from 'chart.js'
 import { Bar } from 'react-chartjs-2'
 import { CalendarDays, ChevronLeft, ChevronRight, Search, UsersRound } from 'lucide-react'
+import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 'motion/react'
+import GooeyNav from '../GooeyNav'
+import overviewStyles from '../Dashboard.module.css'
 import styles from './CustomersPage.module.css'
 
 ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip)
@@ -53,15 +56,29 @@ function Status({ row, nowMs }: { row: Customer; nowMs: number | null }) {
   return <span className={`${styles.status} ${tone}`}>{label}</span>
 }
 
-const GrowthChart = memo(function GrowthChart({ daily, range }: { daily: PageData['daily']; range: Range }) {
-  const [reduceMotion, setReduceMotion] = useState(true)
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const update = () => setReduceMotion(query.matches)
-    update()
-    query.addEventListener('change', update)
-    return () => query.removeEventListener('change', update)
-  }, [])
+function TodayCount({ value, reduceMotion }: { value: number | null; reduceMotion: boolean }) {
+  const count = useMotionValue(0)
+  const displayed = useTransform(count, current => Math.round(current).toLocaleString('en-US'))
+
+  useLayoutEffect(() => {
+    if (value === null || reduceMotion) {
+      count.jump(value ?? 0)
+      return
+    }
+    const animation = animate(count, value, { duration: 0.8, ease: 'linear' })
+    return () => animation.stop()
+  }, [count, value, reduceMotion])
+
+  const finalValue = value?.toLocaleString('en-US') ?? '—'
+  return <strong>
+    <motion.span aria-hidden="true">{value === null || reduceMotion ? finalValue : displayed}</motion.span>
+    <span className={styles.srOnly}>{finalValue}</span>
+  </strong>
+}
+
+const GrowthChart = memo(function GrowthChart({ daily, range, reduceMotion }: {
+  daily: PageData['daily']; range: Range; reduceMotion: boolean
+}) {
   const format = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' })
   const labels = daily.map(({ date }, index) => {
     if (range === '30d' && index % 5 !== 0 && index !== daily.length - 1) return ''
@@ -82,11 +99,11 @@ const GrowthChart = memo(function GrowthChart({ daily, range }: { daily: PageDat
     <div className={styles.chartCanvas} style={range === '30d' ? { minWidth: 760 } : undefined}>
       <Bar data={{ labels, datasets: [{ label: 'New customers', data: daily.map(row => row.count),
         backgroundColor: '#36b980', hoverBackgroundColor: '#008a50', borderRadius: 6, maxBarThickness: 40 }] }}
-        options={options} role="img"
+        options={options} updateMode="none" role="img"
         aria-label={`New customers per day, Asia/Colombo: ${daily.map(row => `${row.date}: ${row.count}`).join('; ')}`} />
     </div>
   </div>
-}, (prev, next) => prev.range === next.range && prev.daily.length === next.daily.length &&
+}, (prev, next) => prev.range === next.range && prev.reduceMotion === next.reduceMotion && prev.daily.length === next.daily.length &&
   prev.daily.every((entry, index) => entry.date === next.daily[index].date && entry.count === next.daily[index].count))
 
 export default function CustomersPage({ accessToken, nowMs, refreshSignal = 0 }: {
@@ -101,11 +118,24 @@ export default function CustomersPage({ accessToken, nowMs, refreshSignal = 0 }:
   const [data, setData] = useState<PageData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const reduceMotion = useReducedMotion() === true
+  const request = useRef<AbortController | null>(null)
+
+  const cancelRequest = useCallback(() => {
+    request.current?.abort()
+    request.current = null
+  }, [])
 
   useEffect(() => {
-    const timer = window.setTimeout(() => { setPage(1); setSearch(input.trim()) }, 300)
+    const nextSearch = input.trim()
+    if (nextSearch === search) return
+    const timer = window.setTimeout(() => {
+      cancelRequest()
+      setPage(1)
+      setSearch(nextSearch)
+    }, 300)
     return () => window.clearTimeout(timer)
-  }, [input])
+  }, [input, search, cancelRequest])
 
   const load = useCallback(async (signal: AbortSignal) => {
     const params = new URLSearchParams({ range, page: String(page), q: search })
@@ -120,13 +150,10 @@ export default function CustomersPage({ accessToken, nowMs, refreshSignal = 0 }:
   }, [range, page, search, accessToken])
 
   useEffect(() => {
-    let current: AbortController | null = null
-    let pending = false
     async function refresh() {
-      if (pending) return
-      pending = true
+      if (request.current) return
       const controller = new AbortController()
-      current = controller
+      request.current = controller
       setLoading(true)
       try {
         const result = await load(controller.signal)
@@ -136,43 +163,60 @@ export default function CustomersPage({ accessToken, nowMs, refreshSignal = 0 }:
       } catch (cause) {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load customers')
       } finally {
-        if (!controller.signal.aborted) setLoading(false)
-        pending = false
+        if (request.current === controller) {
+          request.current = null
+          setLoading(false)
+        }
       }
     }
     void refresh()
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') void refresh()
     }, 30000)
-    return () => { window.clearInterval(interval); current?.abort() }
-  }, [load, refreshSignal])
+    return () => { window.clearInterval(interval); cancelRequest() }
+  }, [load, refreshSignal, cancelRequest])
 
   const matched = data?.matchingCustomers ?? 0
-  const pages = Math.max(1, Math.ceil(matched / (data?.pageSize ?? 20)))
+  const pages = data ? Math.max(1, Math.ceil(matched / data.pageSize)) : 1
+  const shownPage = data?.page ?? page
+  const cardInitial = reduceMotion ? false : { opacity: 0, y: 14 }
+  const cardVisible = { opacity: 1, y: 0 }
+
+  function selectPage(nextPage: number) {
+    if (nextPage === page) return
+    cancelRequest()
+    setPage(nextPage)
+  }
+
   return <div className={styles.page}>
     {error && <p className={styles.error} role="status">{error} · Retaining the last loaded customer data.</p>}
     <div className={styles.summaryGrid}>
-      <section className={styles.todayCard} aria-label="New customers today">
+      <motion.section className={styles.todayCard} aria-label="New customers today"
+        initial={reduceMotion ? false : { opacity: 0, y: 12 }} animate={cardVisible}
+        transition={{ duration: 0.38, ease: 'easeOut' }}>
         <span className={styles.cardIcon}><UsersRound size={25} aria-hidden="true" /></span>
         <h2>New Customers Today</h2>
-        <strong>{data ? data.todayCustomers.toLocaleString('en-US') : '—'}</strong>
+        <TodayCount value={data?.todayCustomers ?? null} reduceMotion={reduceMotion} />
         <p>First seen today</p>
-      </section>
-      <section className={styles.growthCard}>
+      </motion.section>
+      <motion.section className={styles.growthCard} initial={cardInitial} animate={cardVisible}
+        transition={{ duration: 0.45, delay: 0.15 }}>
         <div className={styles.cardHead}>
           <div><h2>Customer Growth</h2></div>
-          <div className={styles.filters} aria-label="Customer growth range">
-            {rangeOptions.map(option => <button key={option.key} type="button" aria-pressed={range === option.key}
-              className={range === option.key ? styles.selected : undefined}
-              onClick={() => setRange(option.key)}>{option.label}</button>)}
-          </div>
+          <GooeyNav items={rangeOptions} activeIndex={rangeOptions.findIndex(option => option.key === range)}
+            onChange={index => { cancelRequest(); setRange(rangeOptions[index].key) }}
+            ariaLabel="Customer growth range" className={overviewStyles.chartFilters}
+            theme="light" size="md" frame color="#007e43" activeTextColor="#fff"
+            particleCount={15} spread={56} animationTime={600} timeVariance={300}
+            gooeyness={0.5} wobble={0.5} hoverEffect />
         </div>
-        {data?.range === range && data.daily.length ? <GrowthChart daily={data.daily} range={range} />
+        {data?.range === range && data.daily.length ? <GrowthChart key={data.range} daily={data.daily} range={range} reduceMotion={reduceMotion} />
           : <div className={styles.chartEmpty}>{loading ? 'Loading growth…' : 'Growth data unavailable'}</div>}
-      </section>
+      </motion.section>
     </div>
 
-    <section className={styles.directory} aria-label="Customer directory">
+    <motion.section className={styles.directory} aria-label="Customer directory"
+      initial={cardInitial} animate={cardVisible} transition={{ duration: 0.45, delay: 0.23 }}>
       <header className={styles.directoryHead}>
         <div><h2>All Customers</h2><p>{data ? `${data.totalCustomers.toLocaleString('en-US')} recorded contacts` : 'Loading contacts…'}</p></div>
         <label className={styles.search}><Search size={17} aria-hidden="true" />
@@ -182,25 +226,29 @@ export default function CustomersPage({ accessToken, nowMs, refreshSignal = 0 }:
       </header>
       <div className={styles.tableScroll}>
         <table><thead><tr><th>Customer</th><th>Mobile number</th><th>Last inquiry</th><th>Status</th></tr></thead>
-          <tbody>{(data?.items ?? []).map(row => <tr key={row.customer_id}>
-            <td><span className={styles.avatar}>{(row.display_name || row.phone || 'C').slice(0, 1).toUpperCase()}</span><span>{row.display_name?.trim() || 'Customer'}</span></td>
-            <td>{row.phone || 'Number unavailable'}</td>
-            <td><span className={styles.lastInquiry}>{row.last_inquiry || 'No inquiry recorded'}</span>
-              {row.last_inquiry_at && <small><CalendarDays size={13} aria-hidden="true" /> {localDate.format(new Date(row.last_inquiry_at))}</small>}</td>
-            <td><Status row={row} nowMs={nowMs} /></td>
-          </tr>)}
-          {data && data.items.length === 0 && <tr><td colSpan={4}>No customers match your search.</td></tr>}
-          {!data && <tr><td colSpan={4}>Loading customers…</td></tr>}</tbody>
+          <motion.tbody key={data?.page ?? 'loading'}
+            initial={data && !reduceMotion ? { opacity: 0, x: -8 } : false}
+            animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.22, ease: 'easeOut' }}>
+            {(data?.items ?? []).map(row => <tr key={row.customer_id}>
+              <td><span className={styles.avatar}>{(row.display_name || row.phone || 'C').slice(0, 1).toUpperCase()}</span><span>{row.display_name?.trim() || 'Customer'}</span></td>
+              <td>{row.phone || 'Number unavailable'}</td>
+              <td><span className={styles.lastInquiry}>{row.last_inquiry || 'No inquiry recorded'}</span>
+                {row.last_inquiry_at && <small><CalendarDays size={13} aria-hidden="true" /> {localDate.format(new Date(row.last_inquiry_at))}</small>}</td>
+              <td><Status row={row} nowMs={nowMs} /></td>
+            </tr>)}
+            {data && data.items.length === 0 && <tr><td colSpan={4}>No customers match your search.</td></tr>}
+            {!data && <tr><td colSpan={4}>Loading customers…</td></tr>}
+          </motion.tbody>
         </table>
       </div>
       <footer className={styles.directoryFooter}>
         <span>{data ? `${matched.toLocaleString('en-US')} matching customers` : '—'}{loading ? ' · Updating…' : ''}</span>
         <div><button type="button" aria-label="Previous page" disabled={page <= 1 || loading}
-          onClick={() => setPage(p => p - 1)}><ChevronLeft size={17} /></button>
-          <span>Page {page} of {pages}</span>
+          onClick={() => selectPage(page - 1)}><ChevronLeft size={17} /></button>
+          <span>Page {shownPage} of {pages}</span>
           <button type="button" aria-label="Next page" disabled={page >= pages || loading}
-            onClick={() => setPage(p => p + 1)}><ChevronRight size={17} /></button></div>
+            onClick={() => selectPage(page + 1)}><ChevronRight size={17} /></button></div>
       </footer>
-    </section>
+    </motion.section>
   </div>
 }

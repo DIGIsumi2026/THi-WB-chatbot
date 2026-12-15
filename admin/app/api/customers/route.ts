@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { readSupabase, requireStaff, staffRequestResponse } from '../../lib/staff-access'
 
 const COLOMBO_OFFSET = 5.5 * 60 * 60 * 1000
-const PAGE_SIZE = 20
+const PAGE_SIZE = 10
 type Range = '7d' | '30d' | 'month'
 
 function sriLankaDayBounds() {

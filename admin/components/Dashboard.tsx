@@ -222,8 +222,8 @@ const InquiryStatusChart = memo(function InquiryStatusChart({ bot, human, pendin
   );
 });
 
-function Header({ title, compact, onOpenNav, onRefresh, refreshing }: {
-  title: string; compact: boolean; onOpenNav: () => void; onRefresh: () => void; refreshing: boolean;
+function Header({ title, compact, hideSubtitle, onOpenNav, onRefresh, refreshing }: {
+  title: string; compact: boolean; hideSubtitle: boolean; onOpenNav: () => void; onRefresh: () => void; refreshing: boolean;
 }) {
   const [date, setDate] = useState("—");
   useEffect(() => {
@@ -246,7 +246,7 @@ function Header({ title, compact, onOpenNav, onRefresh, refreshing }: {
         </button>
         {!compact && <div>
           <h1>{title}</h1>
-          <p>WhatsApp inquiries | Customer engagement | Sales response performance</p>
+          {!hideSubtitle && <p>WhatsApp inquiries | Customer engagement | Sales response performance</p>}
         </div>}
       </div>
       <div className={styles.headerActions}>
@@ -689,6 +689,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [selectedInquiryId, setSelectedInquiryId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
+  const [customersRefresh, setCustomersRefresh] = useState(0);
 
   //live-chat
   const inbox = useLiveInbox(accessToken, onSessionExpired);
@@ -752,9 +753,11 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
         <Header
           title={currentLabel}
           compact={showInbox}
+          hideSubtitle={showCustomers}
           onOpenNav={() => setMobileOpen(true)}
           onRefresh={() => {
             if (showInbox) void inbox.refresh();
+            if (showCustomers) setCustomersRefresh(value => value + 1);
             onRefresh();
           }}
           refreshing={!!isLoading}
@@ -803,7 +806,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
 
           //customers-page
         ) : showCustomers ? (
-          <CustomersPage accessToken={accessToken} nowMs={nowMs} />
+          <CustomersPage accessToken={accessToken} nowMs={nowMs} refreshSignal={customersRefresh} />
         ) : (
           <section className={styles.emptyPage}>
             <div className={styles.emptyPageIcon}><ArrowRight size={28} /></div>
