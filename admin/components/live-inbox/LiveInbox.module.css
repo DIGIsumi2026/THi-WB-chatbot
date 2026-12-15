@@ -11,7 +11,7 @@
 .search input { width:100%; min-width:0; border:0; outline:none; background:none; color:inherit; font-size:13px; }
 .contactList { flex:1; min-height:0; overflow-y:auto; overscroll-behavior-y:contain; scrollbar-width:none; }
 .contactList::-webkit-scrollbar { display:none; }
-.contact { display:flex; width:100%; align-items:center; gap:12px; padding:14px 16px; border:0; border-bottom:1px solid #e8eff2; background:transparent; color:inherit; text-align:left; cursor:pointer; }
+.contact { display:flex; width:100%; align-items:center; gap:12px; padding:14px 16px; border:0; border-bottom:1px solid #e8eff2; background:transparent; color:inherit; text-align:left; cursor:pointer; opacity:1; transform:none; }
 .contact:hover, .active { background:#eaf7ef; }
 .urgent { background:#fff0f0; }
 .urgent:hover, .urgent.active { background:#fce2e4; }
@@ -35,8 +35,8 @@
 .jumpToLatest:hover { background:#eaf7ef; }
 .dayLabel { width:max-content; margin:18px auto 14px; padding:5px 13px; border:1px solid #e2e8ec; border-radius:20px; background:#fff; color:#617888; font-size:11px; }
 .bubble { display:flex; flex-direction:column; max-width:min(75%,560px); width:max-content; min-width:80px; margin:0 0 10px; padding:11px 14px 7px; border-radius:16px; box-shadow:0 2px 10px rgba(19,44,50,.045); overflow-wrap:anywhere; white-space:pre-wrap; font-size:13px; line-height:1.5; }
-.inbound { margin-right:auto; border-bottom-left-radius:5px; background:#fff; }
-.outbound { margin-left:auto; border-bottom-right-radius:5px; background:#dcf6e6; }
+.inbound { margin-right:auto; border-bottom-left-radius:5px; background:#fff; transform-origin:bottom left; }
+.outbound { margin-left:auto; border-bottom-right-radius:5px; background:#dcf6e6; transform-origin:bottom right; }
 .bubble small { align-self:flex-end; padding-top:6px; color:#627989; font-size:10px; }
 .composer { display:flex; align-items:center; gap:10px; padding:15px 20px 5px; background:#fff; }
 .composer input { flex:1; min-width:0; padding:11px 13px; border:1px solid #d4e1e7; border-radius:10px; outline:none; color:#10283a; }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowDown, ArrowLeft, LoaderCircle, MessageCircle, Search, SendHorizontal } from 'lucide-react'
+import { motion, useAnimate, useReducedMotion } from 'motion/react'
 import styles from './LiveInbox.module.css'
 
 export type InboxItem = {
@@ -79,6 +80,9 @@ const clock = new Intl.DateTimeFormat('en-GB', {
 const day = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Colombo', day: '2-digit', month: 'short', year: 'numeric',
 })
+// apply the starting keyframe during the stagger without retaining animation styles
+const contactEntrance = { duration: 200, easing: 'ease-out', fill: 'backwards' } as const
+const bubbleEntrance = { type: 'spring', visualDuration: 0.24, bounce: 0 } as const
 
 export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
   accessToken: string
@@ -99,12 +103,60 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
   const sequence = useRef(0)
   const readCursor = useRef<string | null>(null)
   const sendKey = useRef<string | null>(null)
-  const transcript = useRef<HTMLDivElement>(null)
+  const reducedMotion = useReducedMotion()
+  const contactList = useRef<HTMLDivElement>(null)
+  const [transcript, animateMessage] = useAnimate<HTMLDivElement>()
+  const seenContacts = useRef<Set<string> | null>(null)
+  const unreadContacts = useRef(new Set<string>())
+  const seenMessages = useRef<Set<string> | null>(null)
+  const arrivingMessages = useRef(new Set<string>())
   const shouldFollow = useRef(true)
   const scrollOnLoad = useRef(false)
   const lastMessageId = useRef<string | undefined>(undefined)
-  const sentReply = useRef<{ customerId: string; text: string; knownIds: Set<string>; expiresAt: number } | null>(null)
+  const sentReply = useRef<{
+    customerId: string; text: string; knownIds: Set<string>; confirmed: boolean; expiresAt: number
+  } | null>(null)
   const selected = inbox.items.find(item => item.customer_id === selectedId)
+  const contactOrder = inbox.items.map(item => item.customer_id).join(',')
+
+  useLayoutEffect(() => {
+    const list = contactList.current
+    if (!list || (inbox.loading && !inbox.items.length)) return
+    const initial = seenContacts.current === null
+    const seen = seenContacts.current ?? new Set<string>()
+    const unread = new Set(inbox.items.filter(item => item.unread_count > 0).map(item => item.customer_id))
+
+    if (!reducedMotion) {
+      const viewport = list.getBoundingClientRect()
+      list.querySelectorAll<HTMLButtonElement>('[data-contact-id]').forEach((row, index) => {
+        const id = row.dataset.contactId ?? ''
+        const newContact = !seen.has(id)
+        const newBadge = unread.has(id) && !unreadContacts.current.has(id)
+        if ((!newContact && !newBadge) || !viewport.height) return
+        const bounds = row.getBoundingClientRect()
+        if (bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) return
+
+        const delay = initial ? Math.min(index * 30, 180) : 0
+        if (newContact) {
+          row.animate?.(
+            [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }],
+            { ...contactEntrance, delay },
+          )
+        }
+        const badge = newBadge && row.querySelector<HTMLElement>('[data-unread-badge]')
+        if (badge) {
+          badge.animate?.(
+            [{ transform: 'scale(.88)' }, { transform: 'scale(1.08)' }, { transform: 'none' }],
+            { ...contactEntrance, delay },
+          )
+        }
+      })
+    }
+
+    for (const item of inbox.items) seen.add(item.customer_id)
+    seenContacts.current = seen
+    unreadContacts.current = unread
+  }, [inbox.items, inbox.loading, reducedMotion])
 
   const updateScrollState = useCallback((box: HTMLDivElement) => {
     shouldFollow.current = box.scrollHeight - box.scrollTop - box.clientHeight <= 8
@@ -129,14 +181,27 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
     scrollOnLoad.current = false
     const reply = sentReply.current
     const replyExpired = reply !== null && performance.now() > reply.expiresAt
-    const replyAppeared = reply !== null && !replyExpired && reply.customerId === selectedId && messages.some(message =>
+    // chat history exposes database IDs, so match this reply against new dashboard messages with the sent text
+    const matchingReply = reply !== null && !replyExpired && reply.customerId === selectedId ? messages.find(message =>
       !reply.knownIds.has(message.id) && message.direction === 'outbound' &&
-      message.source === 'manual_dashboard' && message.body === reply.text)
+      message.source === 'manual_dashboard' && message.body === reply.text) : undefined
+    const replyAppeared = Boolean(reply?.confirmed && matchingReply)
     if (replyAppeared || replyExpired) sentReply.current = null
+
+    const arrivals = arrivingMessages.current
+    if (!reducedMotion && (arrivals.size || replyAppeared)) {
+      for (const bubble of box.querySelectorAll<HTMLElement>('[data-message-id]')) {
+        const id = bubble.dataset.messageId
+        if (!id || (id === matchingReply?.id ? !replyAppeared : !arrivals.has(id))) continue
+        const x = bubble.dataset.outbound === 'true' ? 10 : -10
+        void animateMessage(bubble, { x: [x, 0], y: [4, 0], opacity: [0, 1], scale: [0.97, 1] }, bubbleEntrance)
+      }
+    }
+    arrivals.clear()
 
     if (initial || replyAppeared || (newTail && shouldFollow.current)) scrollToLatest(initial)
     else updateScrollState(box)
-  }, [messages, selectedId, scrollToLatest, updateScrollState])
+  }, [messages, selectedId, scrollToLatest, updateScrollState, transcript, animateMessage, reducedMotion])
 
   const markRead = useCallback(async (customerId: string, last: ChatMessage) => {
     if (readCursor.current === last.id || document.visibilityState !== 'visible') return
@@ -163,6 +228,12 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
       })
       const result = await readResponse<{ messages: ChatMessage[]; hasMore: boolean }>(response)
       if (request !== sequence.current) return
+      const seen = seenMessages.current ?? new Set<string>()
+      for (const message of result.messages) {
+        if (seenMessages.current && !initial && !seen.has(message.id)) arrivingMessages.current.add(message.id)
+        seen.add(message.id)
+      }
+      seenMessages.current = seen
       setMessages(previous => {
         if (initial) return result.messages
         const combined = new Map(previous.map(message => [message.id, message]))
@@ -193,6 +264,8 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
     sendKey.current = null
     readCursor.current = null
     shouldFollow.current = true
+    seenMessages.current = null
+    arrivingMessages.current.clear()
     scrollOnLoad.current = false
     lastMessageId.current = undefined
     sentReply.current = null
@@ -229,6 +302,7 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
       })
       const result = await readResponse<{ messages: ChatMessage[]; hasMore: boolean }>(response)
       if (request !== sequence.current) return
+      for (const message of result.messages) seenMessages.current?.add(message.id)
       setMessages(previous => {
         const combined = new Map(previous.map(message => [message.id, message]))
         for (const message of result.messages) combined.set(message.id, message)
@@ -247,7 +321,11 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
     event.preventDefault()
     const text = draft.trim()
     if (!selected || selected.status === 'bot_active' || selected.status === 'resolved' || !text || sending) return
-    const knownIds = new Set(messages.map(message => message.id))
+    const reply = {
+      customerId: selected.customer_id, text, knownIds: new Set(messages.map(message => message.id)),
+      confirmed: false, expiresAt: performance.now() + 30_000,
+    }
+    sentReply.current = reply
     sendKey.current ??= crypto.randomUUID()
     setSending(true)
     setChatError('')
@@ -261,11 +339,13 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
       if (!result.success) throw new Error(result.error || 'Could not send message')
       sendKey.current = null
       setDraft('')
-      sentReply.current = { customerId: selected.customer_id, text, knownIds, expiresAt: performance.now() + 30_000 }
+      reply.confirmed = true
+      reply.expiresAt = performance.now() + 30_000
       await loadLatest(selected.customer_id, false)
       void inbox.refresh()
       onSent()
     } catch (cause) {
+      if (sentReply.current === reply) sentReply.current = null
       setChatError(cause instanceof Error ? cause.message : 'Reply status unknown. Refresh before trying again.')
     } finally { setSending(false) }
   }
@@ -284,30 +364,33 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
           <span className={styles.srOnly}>Find a customer</span>
           <input value={filter} onChange={event => setFilter(event.target.value)} placeholder="Search customers or phone" />
         </label>
-        <div className={styles.contactList} tabIndex={0} role="region" aria-label="Customer conversations">
+        <motion.div ref={contactList} layoutScroll className={styles.contactList} tabIndex={0} role="region" aria-label="Customer conversations">
           {rows.map(item => {
             const pendingSince = item.pending_requested_at ? Date.parse(item.pending_requested_at) : NaN
             const urgent = nowMs !== null && Number.isFinite(pendingSince) && nowMs - pendingSince > 15 * 60_000 &&
               (item.status === 'new' || item.status === 'pending' || item.status === 'assigned')
-            return <button type="button" key={item.customer_id}
-              className={`${styles.contact} ${selectedId === item.customer_id ? styles.active : ''} ${urgent ? styles.urgent : ''}`}
-              onClick={() => setSelectedId(item.customer_id)}
-              aria-label={`Open ${item.display_name || item.phone || 'customer'}${urgent ? ', urgent: human reply waiting more than 15 minutes' : ''}${item.unread_count ? `, ${item.unread_count} unread` : ''}`}>
-            <span className={styles.avatar}>{(item.display_name || item.phone || 'C').slice(0, 1).toUpperCase()}</span>
-            <span className={styles.contactText}>
-              <strong>{item.display_name || item.phone || 'Customer'}</strong>
-              <small>{item.last_message || 'No messages yet'}</small>
-            </span>
-            <span className={styles.contactMeta}>
-              <time>{item.last_message_at ? clock.format(new Date(item.last_message_at)) : ''}</time>
-              {item.unread_count > 0 && <b className={styles.badge}>{item.unread_count > 99 ? '99+' : item.unread_count}</b>}
-            </span>
-            </button>
+            return <motion.div key={item.customer_id} layout={reducedMotion ? false : 'position'} layoutDependency={contactOrder}
+              transition={{ layout: bubbleEntrance }}>
+              <button type="button" data-contact-id={item.customer_id}
+                className={`${styles.contact} ${selectedId === item.customer_id ? styles.active : ''} ${urgent ? styles.urgent : ''}`}
+                onClick={() => setSelectedId(item.customer_id)}
+                aria-label={`Open ${item.display_name || item.phone || 'customer'}${urgent ? ', urgent: human reply waiting more than 15 minutes' : ''}${item.unread_count ? `, ${item.unread_count} unread` : ''}`}>
+                <span className={styles.avatar}>{(item.display_name || item.phone || 'C').slice(0, 1).toUpperCase()}</span>
+                <span className={styles.contactText}>
+                  <strong>{item.display_name || item.phone || 'Customer'}</strong>
+                  <small>{item.last_message || 'No messages yet'}</small>
+                </span>
+                <span className={styles.contactMeta}>
+                  <time>{item.last_message_at ? clock.format(new Date(item.last_message_at)) : ''}</time>
+                  {item.unread_count > 0 && <b className={styles.badge} data-unread-badge>{item.unread_count > 99 ? '99+' : item.unread_count}</b>}
+                </span>
+              </button>
+            </motion.div>
           })}
           {inbox.loading && !rows.length && <p className={styles.listNote}>Loading chats…</p>}
           {!inbox.loading && !rows.length && <p className={styles.listNote}>No conversations found.</p>}
           {inbox.error && <p className={styles.error} role="alert">{inbox.error} <button type="button" onClick={() => void inbox.refresh()}>Retry</button></p>}
-        </div>
+        </motion.div>
       </aside>
 
       <div className={`${styles.chat} ${!selectedId ? styles.mobileHidden : ''}`}>
@@ -336,7 +419,8 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
                 const previousDate = previous && day.format(new Date(previous.whatsapp_at || previous.observed_at))
                 return <div key={message.id}>
                   {date !== previousDate && <div className={styles.dayLabel}>{date}</div>}
-                  <div className={`${styles.bubble} ${message.direction === 'outbound' ? styles.outbound : styles.inbound}`}>
+                  <div data-message-id={message.id} data-outbound={message.direction === 'outbound'}
+                    className={`${styles.bubble} ${message.direction === 'outbound' ? styles.outbound : styles.inbound}`}>
                     <span>{message.body || (message.media_type ? '[Media message]' : 'Message')}</span>
                     <small>{message.direction === 'inbound' ? 'Customer' : message.source === 'bot' ? 'Bot' : message.source === 'manual_phone' ? 'Sales · phone' : message.source === 'manual_dashboard' ? 'Sales · dashboard' : 'Outgoing'} · {clock.format(new Date(message.whatsapp_at || message.observed_at))}</small>
                   </div>
