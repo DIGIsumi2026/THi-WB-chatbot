@@ -235,18 +235,22 @@ export default function CustomersPage({ accessToken, nowMs, refreshSignal = 0, o
           <input value={input} onChange={event => setInput(event.target.value)} placeholder="Search name or phone" maxLength={80} />
         </label>
       </header>
-      <div className={styles.tableScroll}>
-        <table><thead><tr><th>Customer</th><th>Mobile number</th><th>Last inquiry</th><th>Status</th><th>Chat</th></tr></thead>
-          <motion.tbody key={data?.page ?? 'loading'}
+        <table role="table" aria-label="Customer records">
+          <thead role="rowgroup"><tr role="row">
+            <th role="columnheader" scope="col">Customer</th><th role="columnheader" scope="col">Mobile number</th>
+            <th role="columnheader" scope="col">Last inquiry</th><th role="columnheader" scope="col">Status</th>
+            <th role="columnheader" scope="col">Chat</th>
+          </tr></thead>
+          <motion.tbody role="rowgroup" key={data?.page ?? 'loading'}
             initial={data && !reduceMotion ? { opacity: 0, x: -8 } : false}
             animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.22, ease: 'easeOut' }}>
-            {(data?.items ?? []).map(row => <tr key={row.customer_id}>
-              <td><span className={styles.avatar}>{(row.display_name || row.phone || 'C').slice(0, 1).toUpperCase()}</span><span>{row.display_name?.trim() || 'Customer'}</span></td>
-              <td>{row.phone || 'Number unavailable'}</td>
-              <td><span className={styles.lastInquiry}>{row.last_inquiry || 'No inquiry recorded'}</span>
+            {(data?.items ?? []).map(row => <tr role="row" key={row.customer_id}>
+              <td role="cell"><div className={styles.customerName}><span className={styles.avatar}>{(row.display_name || row.phone || 'C').slice(0, 1).toUpperCase()}</span><span>{row.display_name?.trim() || 'Customer'}</span></div></td>
+              <td role="cell">{row.phone || 'Number unavailable'}</td>
+              <td role="cell"><span className={styles.lastInquiry} title={row.last_inquiry ?? undefined}>{row.last_inquiry || 'No inquiry recorded'}</span>
                 {row.last_inquiry_at && <small><CalendarDays size={13} aria-hidden="true" /> {localDate.format(new Date(row.last_inquiry_at))}</small>}</td>
-              <td><Status row={row} nowMs={nowMs} /></td>
-              <td>
+              <td role="cell"><Status row={row} nowMs={nowMs} /></td>
+              <td role="cell">
                 <button type="button" className={overviewStyles.contactLink}
                   disabled={!row.inquiry_id} title={row.inquiry_id ? 'Open chat' : 'No chat recorded'}
                   aria-label={`Open Live Inbox chat with ${row.display_name || row.phone || 'customer'}`}
@@ -261,11 +265,10 @@ export default function CustomersPage({ accessToken, nowMs, refreshSignal = 0, o
                 </button>
               </td>
             </tr>)}
-            {data && data.items.length === 0 && <tr><td colSpan={5}>No customers match your search.</td></tr>}
-            {!data && <tr><td colSpan={5}>Loading customers…</td></tr>}
+            {data && data.items.length === 0 && <tr role="row"><td role="cell" colSpan={5}>No customers match your search.</td></tr>}
+            {!data && <tr role="row"><td role="cell" colSpan={5}>Loading customers…</td></tr>}
           </motion.tbody>
         </table>
-      </div>
       <footer className={styles.directoryFooter}>
         <span>{data ? `${matched.toLocaleString('en-US')} matching customers` : '—'}{loading ? ' · Updating…' : ''}</span>
         <div><button type="button" aria-label="Previous page" disabled={page <= 1 || loading}
