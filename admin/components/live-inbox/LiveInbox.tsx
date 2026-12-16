@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ArrowDown, ArrowLeft, LoaderCircle, MessageCircle, Search, SendHorizontal } from 'lucide-react'
 import { motion, useAnimate, useReducedMotion } from 'motion/react'
 import { DashboardRequestError, getDashboardJson, isConnectionFailure } from '../../app/lib/request-retry'
@@ -102,13 +102,14 @@ const day = new Intl.DateTimeFormat('en-GB', {
 const contactEntrance = { duration: 200, easing: 'ease-out', fill: 'backwards' } as const
 const bubbleEntrance = { type: 'spring', visualDuration: 0.24, bounce: 0 } as const
 
-export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
+export default function LiveInbox({ accessToken, inbox, nowMs, targetCustomer, onSent }: {
   accessToken: string
   inbox: ReturnType<typeof useLiveInbox>
   nowMs: number | null
+  targetCustomer: InboxItem | null
   onSent: () => void
 }) {
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(targetCustomer?.customer_id ?? null)
   const [filter, setFilter] = useState('')
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [hasMore, setHasMore] = useState(false)
@@ -135,15 +136,25 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
   const sentReply = useRef<{
     customerId: string; text: string; knownIds: Set<string>; confirmed: boolean; expiresAt: number
   } | null>(null)
-  const selected = inbox.items.find(item => item.customer_id === selectedId)
-  const contactOrder = inbox.items.map(item => item.customer_id).join(',')
+  // Keep a direct link available when the selected customer is outside the inbox's recent list.
+  const contacts = useMemo(() => targetCustomer && !inbox.items.some(item => item.customer_id === targetCustomer.customer_id)
+    ? [targetCustomer, ...inbox.items] : inbox.items, [inbox.items, targetCustomer])
+  const selected = contacts.find(item => item.customer_id === selectedId)
+  const contactOrder = contacts.map(item => item.customer_id).join(',')
+
+  useEffect(() => {
+    if (targetCustomer) {
+      setFilter('')
+      setSelectedId(targetCustomer.customer_id)
+    }
+  }, [targetCustomer])
 
   useLayoutEffect(() => {
     const list = contactList.current
     if (!list || (inbox.loading && !inbox.items.length)) return
     const initial = seenContacts.current === null
     const seen = seenContacts.current ?? new Set<string>()
-    const unread = new Set(inbox.items.filter(item => item.unread_count > 0).map(item => item.customer_id))
+    const unread = new Set(contacts.filter(item => item.unread_count > 0).map(item => item.customer_id))
 
     if (!reducedMotion) {
       const viewport = list.getBoundingClientRect()
@@ -172,10 +183,10 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
       })
     }
 
-    for (const item of inbox.items) seen.add(item.customer_id)
+    for (const item of contacts) seen.add(item.customer_id)
     seenContacts.current = seen
     unreadContacts.current = unread
-  }, [inbox.items, inbox.loading, reducedMotion])
+  }, [contacts, inbox.loading, reducedMotion])
 
   const updateScrollState = useCallback((box: HTMLDivElement) => {
     shouldFollow.current = box.scrollHeight - box.scrollTop - box.clientHeight <= 8
@@ -380,7 +391,7 @@ export default function LiveInbox({ accessToken, inbox, nowMs, onSent }: {
     } finally { setSending(false) }
   }
 
-  const rows = inbox.items.filter(item =>
+  const rows = contacts.filter(item =>
     `${item.display_name || ''} ${item.phone || ''}`.toLowerCase().includes(filter.trim().toLowerCase()))
 
   return (

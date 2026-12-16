@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BarElement, CategoryScale, Chart as ChartJS, LinearScale, Tooltip, type ChartOptions } from 'chart.js'
 import { Bar } from 'react-chartjs-2'
-import { CalendarDays, ChevronLeft, ChevronRight, Search, UsersRound } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, MessageCircle, Search, UsersRound } from 'lucide-react'
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 'motion/react'
 import GooeyNav from '../GooeyNav'
 import overviewStyles from '../Dashboard.module.css'
@@ -23,6 +23,16 @@ type Customer = {
   last_inquiry_at: string | null
   inquiry_status: string | null
   pending_requested_at: string | null
+}
+export type CustomerChatTarget = {
+  customerId: string
+  inquiryId: string
+  displayName: string | null
+  phone: string | null
+  status: string | null
+  lastMessage: string | null
+  lastMessageAt: string | null
+  pendingRequestedAt: string | null
 }
 type PageData = {
   range: Range
@@ -106,10 +116,11 @@ const GrowthChart = memo(function GrowthChart({ daily, range, reduceMotion }: {
 }, (prev, next) => prev.range === next.range && prev.reduceMotion === next.reduceMotion && prev.daily.length === next.daily.length &&
   prev.daily.every((entry, index) => entry.date === next.daily[index].date && entry.count === next.daily[index].count))
 
-export default function CustomersPage({ accessToken, nowMs, refreshSignal = 0 }: {
+export default function CustomersPage({ accessToken, nowMs, refreshSignal = 0, onOpenChat }: {
   accessToken: string
   nowMs: number | null
   refreshSignal?: number
+  onOpenChat: (target: CustomerChatTarget) => void
 }) {
   const [range, setRange] = useState<Range>('7d')
   const [page, setPage] = useState(1)
@@ -225,7 +236,7 @@ export default function CustomersPage({ accessToken, nowMs, refreshSignal = 0 }:
         </label>
       </header>
       <div className={styles.tableScroll}>
-        <table><thead><tr><th>Customer</th><th>Mobile number</th><th>Last inquiry</th><th>Status</th></tr></thead>
+        <table><thead><tr><th>Customer</th><th>Mobile number</th><th>Last inquiry</th><th>Status</th><th>Chat</th></tr></thead>
           <motion.tbody key={data?.page ?? 'loading'}
             initial={data && !reduceMotion ? { opacity: 0, x: -8 } : false}
             animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.22, ease: 'easeOut' }}>
@@ -235,9 +246,23 @@ export default function CustomersPage({ accessToken, nowMs, refreshSignal = 0 }:
               <td><span className={styles.lastInquiry}>{row.last_inquiry || 'No inquiry recorded'}</span>
                 {row.last_inquiry_at && <small><CalendarDays size={13} aria-hidden="true" /> {localDate.format(new Date(row.last_inquiry_at))}</small>}</td>
               <td><Status row={row} nowMs={nowMs} /></td>
+              <td>
+                <button type="button" className={overviewStyles.contactLink}
+                  disabled={!row.inquiry_id} title={row.inquiry_id ? 'Open chat' : 'No chat recorded'}
+                  aria-label={`Open Live Inbox chat with ${row.display_name || row.phone || 'customer'}`}
+                  onClick={() => {
+                    if (!row.inquiry_id) return
+                    onOpenChat({ customerId: row.customer_id, inquiryId: row.inquiry_id,
+                      displayName: row.display_name, phone: row.phone, status: row.inquiry_status,
+                      lastMessage: row.last_inquiry, lastMessageAt: row.last_inquiry_at,
+                      pendingRequestedAt: row.pending_requested_at })
+                  }}>
+                  <MessageCircle size={16} aria-hidden="true" />
+                </button>
+              </td>
             </tr>)}
-            {data && data.items.length === 0 && <tr><td colSpan={4}>No customers match your search.</td></tr>}
-            {!data && <tr><td colSpan={4}>Loading customers…</td></tr>}
+            {data && data.items.length === 0 && <tr><td colSpan={5}>No customers match your search.</td></tr>}
+            {!data && <tr><td colSpan={5}>Loading customers…</td></tr>}
           </motion.tbody>
         </table>
       </div>

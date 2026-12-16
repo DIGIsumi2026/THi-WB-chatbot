@@ -16,10 +16,10 @@ import DashboardSidebar, { dashboardNavigation, type DashboardSection } from "./
 import styles from "./Dashboard.module.css";
 
 //live-chat
-import LiveInbox, {useLiveInbox} from "./live-inbox/LiveInbox";
+import LiveInbox, {useLiveInbox, type InboxItem} from "./live-inbox/LiveInbox";
 
 //customer-page
-import CustomersPage from "./customers/CustomersPage";
+import CustomersPage, {type CustomerChatTarget} from "./customers/CustomersPage";
 
 const metrics: {
   label: string;
@@ -690,6 +690,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   const [selectedInquiryId, setSelectedInquiryId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [customersRefresh, setCustomersRefresh] = useState(0);
+  const [targetCustomer, setTargetCustomer] = useState<InboxItem | null>(null);
 
   //live-chat
   const inbox = useLiveInbox(accessToken, onSessionExpired);
@@ -698,6 +699,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
     const restoreSection = () => {
       const section = new URLSearchParams(window.location.search).get("section");
       setActive(dashboardNavigation.find(item => item.key === section)?.key ?? "overview");
+      if (section !== "inbox") setTargetCustomer(null);
     };
     restoreSection();
     window.addEventListener("popstate", restoreSection);
@@ -710,6 +712,22 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
     url.searchParams.set("section", section);
     window.history.pushState(null, "", url);
     setActive(section);
+  }
+
+  function openCustomerChat(target: CustomerChatTarget) {
+    setTargetCustomer({
+      customer_id: target.customerId,
+      inquiry_id: target.inquiryId,
+      display_name: target.displayName,
+      phone: target.phone,
+      status: target.status ?? "resolved",
+      product_interest: null,
+      last_message: target.lastMessage,
+      last_message_at: target.lastMessageAt ?? "",
+      unread_count: 0,
+      pending_requested_at: target.pendingRequestedAt,
+    });
+    selectSection("inbox");
   }
   
   useEffect(() => {
@@ -740,7 +758,10 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
     <div className={styles.shell}>
       <DashboardSidebar
         active={active}
-        onSelect={selectSection}
+        onSelect={section => {
+          if (section !== "inbox") setTargetCustomer(null);
+          selectSection(section);
+        }}
         mobileOpen={mobileOpen}
         onClose={() => setMobileOpen(false)}
         onSignOut={onSignOut}
@@ -801,12 +822,14 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
                 <button type="button" onClick={() => { void inbox.refresh(); onRefresh(); }}>Retry</button>
               </p>
             )}
-            <LiveInbox accessToken={accessToken} inbox={inbox} nowMs={nowMs} onSent={onSent} />
+            <LiveInbox accessToken={accessToken} inbox={inbox} nowMs={nowMs}
+              targetCustomer={targetCustomer} onSent={onSent} />
           </div>
 
           //customers-page
         ) : showCustomers ? (
-          <CustomersPage accessToken={accessToken} nowMs={nowMs} refreshSignal={customersRefresh} />
+          <CustomersPage accessToken={accessToken} nowMs={nowMs} refreshSignal={customersRefresh}
+            onOpenChat={openCustomerChat} />
         ) : (
           <section className={styles.emptyPage}>
             <div className={styles.emptyPageIcon}><ArrowRight size={28} /></div>
