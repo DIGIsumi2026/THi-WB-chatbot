@@ -1,0 +1,70 @@
+.page {
+  display:grid;
+  gap:18px;
+  min-width:0;
+  padding-bottom:32px;
+  color:#10283a;
+}
+.page * {box-sizing:border-box;}
+.summary,.directory {
+  min-width:0;
+  overflow:hidden;
+  border:1px solid #dce5eb;
+  border-radius:18px;
+  background:#f5f9fc;
+  box-shadow:0 10px 25px rgba(20,43,66,.05);
+}
+.summary {
+  display:flex;
+  align-items:center;
+  gap:18px;
+  min-height:150px;
+  padding:25px;
+  background:linear-gradient(135deg,#f6fcf9,#e3f5eb);
+}
+.summaryIcon {
+  display:grid;
+  flex:none;
+  place-items:center;
+  width:48px;
+  height:48px;
+  border-radius:14px;
+  background:#d8f2e4;
+  color:#008b53;
+}
+.eyebrow {color:#44816e;font-size:10px;font-weight:700;letter-spacing:.12em;}
+.summary h2,.directory h2 {margin:5px 0 0;font-size:18px;font-weight:750;}
+.summary p,.directoryHead p {margin:6px 0 0;color:#5b7688;font-size:12px;}
+.count {margin-left:auto;font-size:clamp(32px,4vw,54px);line-height:1;color:#10283a;}
+.directoryHead {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:15px;
+  padding:21px 23px;
+}
+.directoryHead h2 {margin:0;}
+.total {padding:7px 11px;border-radius:9px;background:#eaf1f6;color:#526f7e;font-size:12px;white-space:nowrap;}
+.tableScroll {max-width:100%;overflow-x:auto;}
+.directory table {width:100%;min-width:700px;border-collapse:collapse;}
+.directory th,.directory td {
+  padding:14px 20px;
+  border-bottom:1px solid #e4ebf0;
+  text-align:left;
+  vertical-align:middle;
+  font-size:13px;
+}
+.directory th {background:#eaf1f6;color:#526f7e;font-size:11px;letter-spacing:.02em;}
+.directory tbody tr:hover {background:#edf6f4;}
+.directory td:first-child {display:flex;align-items:center;gap:11px;}
+.avatar {display:grid;flex:none;place-items:center;width:36px;height:36px;border-radius:50%;background:#d9f2e5;color:#087a4c;}
+.role,.active,.inactive {display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:100px;font-size:11px;font-weight:700;white-space:nowrap;}
+.role {background:#e4effb;color:#316394;}
+.active {background:#e6f5ed;color:#167347;}
+.inactive {background:#f0f2f5;color:#687986;}
+.error {margin:0;padding:10px 14px;border-radius:10px;background:#fff1ee;color:#9b3333;font-size:12px;}
+@media(max-width:620px) {
+  .summary {align-items:flex-start;min-height:0;flex-wrap:wrap;}
+  .count {margin-left:0;width:100%;}
+  .directoryHead {align-items:flex-start;flex-direction:column;}
+}

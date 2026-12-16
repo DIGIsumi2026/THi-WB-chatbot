@@ -21,6 +21,9 @@ import LiveInbox, {useLiveInbox, type InboxItem} from "./live-inbox/LiveInbox";
 //customer-page
 import CustomersPage, {type CustomerChatTarget} from "./customers/CustomersPage";
 
+//sales-page
+import SalesTeamPage from "./sales-team/SalesTeamPage";
+
 const metrics: {
   label: string;
   detail: string;
@@ -690,6 +693,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   const [selectedInquiryId, setSelectedInquiryId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [customersRefresh, setCustomersRefresh] = useState(0);
+  const [salesTeamRefresh, setSalesTeamRefresh] = useState(0);
   const [targetCustomer, setTargetCustomer] = useState<InboxItem | null>(null);
 
   //live-chat
@@ -753,6 +757,9 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   const showCustomers = active === "customers";
   if (active === null) return <div className={styles.shell} aria-busy="true" />;
 
+  //sales-page
+  const showTeam = active === "team";
+
   return (
   <MotionConfig reducedMotion="user">
     <div className={styles.shell}>
@@ -774,7 +781,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
         <Header
           title={currentLabel}
           compact={showInbox}
-          hideSubtitle={showCustomers}
+          hideSubtitle={showCustomers || showTeam}
           onOpenNav={() => setMobileOpen(true)}
           onRefresh={() => {
             if (showInbox) void inbox.refresh();
@@ -830,6 +837,10 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
         ) : showCustomers ? (
           <CustomersPage accessToken={accessToken} nowMs={nowMs} refreshSignal={customersRefresh}
             onOpenChat={openCustomerChat} />
+
+          //sales-page
+        ) : showTeam ? (
+          <SalesTeamPage accessToken={accessToken} refreshSignal={salesTeamRefresh} />
         ) : (
           <section className={styles.emptyPage}>
             <div className={styles.emptyPageIcon}><ArrowRight size={28} /></div>
