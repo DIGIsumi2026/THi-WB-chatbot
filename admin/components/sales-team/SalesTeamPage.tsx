@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { motion, useReducedMotion } from 'motion/react'
+import { useEffect, useLayoutEffect, useState } from 'react'
+import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 'motion/react'
 import { ShieldCheck, UsersRound } from 'lucide-react'
 import styles from './SalesTeamPage.module.css'
 
@@ -28,6 +28,18 @@ export default function SalesTeamPage({ accessToken, refreshSignal }: {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const reducedMotion = useReducedMotion()
+  const memberCount = members?.length ?? null
+  const count = useMotionValue(0)
+  const displayedCount = useTransform(count, value => Math.round(value).toLocaleString('en-US'))
+
+  useLayoutEffect(() => {
+    if (memberCount === null || reducedMotion) {
+      count.jump(memberCount ?? 0)
+      return
+    }
+    const animation = animate(count, memberCount, { duration: 0.8, ease: 'linear' })
+    return () => animation.stop()
+  }, [count, memberCount, reducedMotion])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -69,12 +81,12 @@ export default function SalesTeamPage({ accessToken, refreshSignal }: {
     <motion.section className={styles.summary} initial={entrance} animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.38, ease: 'easeOut' }} aria-label="Team summary">
       <div className={styles.summaryIcon}><UsersRound size={24} aria-hidden="true" /></div>
-      <div><span className={styles.eyebrow}>THi DASHBOARD</span>
-        <h2>Sales Team</h2>
+      <div>
+        <h2>Sales Team Members</h2>
         <p>Staff accounts with dashboard access</p></div>
-      <strong className={styles.count} aria-label={`${members?.length ?? 0} staff accounts`}>
-        {members ? members.length.toLocaleString('en-US') : '—'}
-      </strong>
+      <motion.strong className={styles.count} aria-label={memberCount === null ? undefined : `${memberCount} staff accounts`}>
+        {memberCount === null ? '—' : reducedMotion ? memberCount.toLocaleString('en-US') : displayedCount}
+      </motion.strong>
     </motion.section>
 
     <motion.section className={styles.directory} initial={entrance} animate={{ opacity: 1, y: 0 }}
@@ -86,7 +98,7 @@ export default function SalesTeamPage({ accessToken, refreshSignal }: {
       <div className={styles.tableScroll}>
         <table>
           <thead><tr><th scope="col">User</th><th scope="col">Email</th>
-            <th scope="col">Role</th><th scope="col">Joined (SL)</th><th scope="col">Access</th></tr></thead>
+            <th scope="col">Role</th><th scope="col">Joined</th><th scope="col">Access</th></tr></thead>
           <tbody>
             {members?.map(member => <tr key={member.id}>
               <td><span className={styles.avatar} aria-hidden="true">{member.name.slice(0, 1).toUpperCase()}</span>
