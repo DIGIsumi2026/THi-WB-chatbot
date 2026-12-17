@@ -101,7 +101,7 @@
   --gn-y:8px;
   color:#000000;
   background-color:#FFFFFF;
-  border:1px solid #000000;
+  border:1px solid #FFFFFF;
 }
 .chartFilters:global(.gooey-nav) button:global(.gooey-nav__link) {color:#000004;}
 .chartViewport {min-width:0;overflow-x:auto;overflow-y:hidden;}

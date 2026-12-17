@@ -28,6 +28,7 @@ type SlaResponse = {
   answered: number
   met: number
   medianSeconds: number | null
+  totalWaiting: number
   waitingNow: number
   urgentNow: number
   page: number
@@ -49,6 +50,15 @@ function duration(seconds: number | null) {
   if (seconds === null) return '—'
   if (seconds < 60) return `${Math.round(seconds)} sec`
   return `${Math.round(seconds / 60)} min`
+}
+
+function formatElapsed(elapsedMs: number | null) {
+  if (elapsedMs === null) return '—'
+  const minutes = Math.floor(elapsedMs / 60_000)
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h ${minutes % 60}m`
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`
 }
 
 const countFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
@@ -163,7 +173,7 @@ export default function SlaAnalyticsPage({ accessToken, refreshSignal, nowMs, on
         const result = await response.json() as SlaResponse | { error: string }
         if (!response.ok || 'error' in result) throw new Error('error' in result ? result.error : 'Unable to load SLA analytics.')
         if (controller.signal.aborted) return
-        const lastPage = Math.max(1, Math.ceil(result.waitingNow / result.pageSize))
+        const lastPage = Math.max(1, Math.ceil(result.totalWaiting / result.pageSize))
         if (page > lastPage) {
           controller.abort()
           setPage(lastPage)
@@ -187,11 +197,11 @@ export default function SlaAnalyticsPage({ accessToken, refreshSignal, nowMs, on
 
   const visible = data?.range === range ? data : null
   const percentage = data?.answered ? Math.round(1000 * data.met / data.answered) / 10 : null
-  const pages = data ? Math.max(1, Math.ceil(data.waitingNow / data.pageSize)) : 1
+  const pages = data ? Math.max(1, Math.ceil(data.totalWaiting / data.pageSize)) : 1
   const cards = [
     { label: 'SLA met', value: percentage, format: formatPercent, note: data ? `${data.met} of ${data.answered} answered waits` : 'Loading answered waits', icon: ShieldCheck, tone: styles.green },
     { label: 'Median human reply', value: data?.answered ? data.medianSeconds : null, format: duration, note: 'Answered waits in selected range', icon: Clock3, tone: styles.blue },
-    { label: 'Waiting now', value: data?.waitingNow ?? null, format: countFormat.format, note: 'All open sales waits', icon: MessageCircle, tone: styles.amber },
+    { label: 'Waiting now', value: data?.waitingNow ?? null, format: countFormat.format, note: 'Open waits of 15 min or less', icon: MessageCircle, tone: styles.amber },
     { label: 'Urgent now', value: data?.urgentNow ?? null, format: countFormat.format, note: 'Waiting longer than 15 min', icon: AlertTriangle, tone: styles.red },
   ]
 
@@ -243,14 +253,14 @@ export default function SlaAnalyticsPage({ accessToken, refreshSignal, nowMs, on
             initial={data && !reduced ? { opacity: 0, x: -8 } : false}
             animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.22, ease: 'easeOut' }}>
           {(data?.waitingItems ?? []).map(item => {
-            const elapsed = nowMs === null ? null : Math.max(0, Math.floor((nowMs - Date.parse(item.requestedAt)) / 1000))
-            const urgent = elapsed !== null && elapsed > 900
-            const approaching = elapsed !== null && elapsed >= 600 && !urgent
+            const elapsedMs = nowMs === null ? null : Math.max(0, nowMs - Date.parse(item.requestedAt))
+            const urgent = elapsedMs !== null && elapsedMs > 15 * 60_000
+            const approaching = elapsedMs !== null && elapsedMs >= 10 * 60_000 && !urgent
             return <tr key={item.inquiryId}>
               <td><span className={styles.avatar}>{item.name.slice(0, 1).toUpperCase()}</span>{item.name}</td>
               <td className={styles.message}>{item.pendingMessage || 'Customer message unavailable'}</td>
               <td>{waitDate.format(new Date(item.requestedAt))}</td>
-              <td>{duration(elapsed)}</td>
+              <td>{formatElapsed(elapsedMs)}</td>
               <td><span className={`${styles.status} ${urgent ? styles.urgent : approaching ? styles.approaching : styles.waiting}`}>
                 {urgent ? 'Urgent' : approaching ? 'Approaching' : 'Waiting'}</span></td>
               <td><button type="button" className={overviewStyles.contactLink} title="Open chat"
@@ -267,8 +277,8 @@ export default function SlaAnalyticsPage({ accessToken, refreshSignal, nowMs, on
       </div>
       <footer className={customerStyles.directoryFooter}>
         <div className={styles.queueSummary}>
-          <span>{data ? `${countFormat.format(data.waitingNow)} waiting cases` : '—'}{loading ? ' · Updating…' : ''}</span>
-          {data && data.waitingNow > data.pageSize && <button className={styles.inboxLink} type="button" onClick={onOpenInbox}>View all in Live Inbox</button>}
+          <span>{data ? `Showing ${countFormat.format(data.waitingItems.length)} of ${countFormat.format(data.totalWaiting)} waiting cases` : '—'}{loading ? ' · Updating…' : ''}</span>
+          {data && data.totalWaiting > data.pageSize && <button className={styles.inboxLink} type="button" onClick={onOpenInbox}>View all in Live Inbox</button>}
         </div>
         <div>
           <button type="button" aria-label="Previous page" disabled={page <= 1 || loading}

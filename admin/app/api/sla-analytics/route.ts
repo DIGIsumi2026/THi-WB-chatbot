@@ -37,6 +37,7 @@ export async function GET(request: Request) {
     const { start, end, day } = colomboBounds()
     const days = range === 'month' ? day : range === '30d' ? 30 : 7
     const chartStart = start - (days - 1) * 86400000
+    const urgentCutoff = new Date(Date.now() - 15 * 60_000).toISOString()
 
     const [completed, queue, urgent] = await Promise.all([
       readSupabase('sla-completed', () => db.rpc('thi_sla_completed_cycles', {
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
       }),
       readSupabase('sla-urgent', () => db.from('thi_pending_sales_inquiries')
         .select('id', { count: 'exact', head: true })
-        .lt('requested_at', new Date(Date.now() - 15 * 60_000).toISOString())),
+        .lt('requested_at', urgentCutoff)),
     ])
 
     const aggregate = completed.data as Aggregate | null
@@ -69,14 +70,19 @@ export async function GET(request: Request) {
       return { date, answered, met, percent: answered > 0 ? Math.round(1000 * met / answered) / 10 : null }
     })
 
+    const totalWaiting = queue.count ?? 0
+    // A concurrent queue update can make the separate urgent count newer than the total.
+    const urgentNow = Math.min(urgent.count ?? 0, totalWaiting)
+
     return NextResponse.json({
       range: range as Range,
       answered: aggregate?.answered ?? 0,
       met: aggregate?.met ?? 0,
       medianSeconds: aggregate?.medianSeconds ?? null,
       buckets: aggregate?.buckets ?? { under5: 0, fiveTo15: 0, over15: 0 },
-      waitingNow: queue.count ?? 0,
-      urgentNow: urgent.count ?? 0,
+      totalWaiting,
+      waitingNow: totalWaiting - urgentNow,
+      urgentNow,
       page,
       pageSize: PAGE_SIZE,
       daily,
