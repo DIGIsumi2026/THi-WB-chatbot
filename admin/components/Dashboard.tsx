@@ -24,6 +24,9 @@ import CustomersPage, {type CustomerChatTarget} from "./customers/CustomersPage"
 //sales-page
 import SalesTeamPage from "./sales-team/SalesTeamPage";
 
+//sla-page
+import SlaAnalyticsPage from "./sla-analytics/SlaAnalyticsPage";
+
 const metrics: {
   label: string;
   detail: string;
@@ -694,6 +697,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [customersRefresh, setCustomersRefresh] = useState(0);
   const [salesTeamRefresh, setSalesTeamRefresh] = useState(0);
+  const [slaRefresh, setSlaRefresh] = useState(0);
   const [targetCustomer, setTargetCustomer] = useState<InboxItem | null>(null);
 
   //live-chat
@@ -760,6 +764,9 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   //sales-page
   const showTeam = active === "team";
 
+  //SLA-page
+  const showSla = active === "sla";
+
   return (
   <MotionConfig reducedMotion="user">
     <div className={styles.shell}>
@@ -785,7 +792,12 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
           onOpenNav={() => setMobileOpen(true)}
           onRefresh={() => {
             if (showInbox) void inbox.refresh();
+
+            //customer-page
             if (showCustomers) setCustomersRefresh(value => value + 1);
+
+            //sla-page
+            if (showSla) setSlaRefresh(value => value + 1);
             onRefresh();
           }}
           refreshing={!!isLoading}
@@ -841,6 +853,13 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
           //sales-page
         ) : showTeam ? (
           <SalesTeamPage accessToken={accessToken} refreshSignal={salesTeamRefresh} />
+
+          //SLA page
+        ) : showSla ? (
+          <SlaAnalyticsPage accessToken={accessToken} refreshSignal={slaRefresh}
+          nowMs={nowMs} onOpenChat={openCustomerChat}
+          onOpenInbox={() => selectSection("inbox")} />
+
         ) : (
           <section className={styles.emptyPage}>
             <div className={styles.emptyPageIcon}><ArrowRight size={28} /></div>
