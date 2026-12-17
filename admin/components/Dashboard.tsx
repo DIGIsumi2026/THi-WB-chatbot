@@ -803,7 +803,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
           refreshing={!!isLoading}
         />
 
-        {!showInbox && !showCustomers && !showTeam && <div
+        {!showInbox && !showCustomers && !showTeam && !showSla && <div
           className={`${styles.demoNotice} ${statusMessage ? styles.noticeError : ""}`}
           role={statusMessage ? "alert" : "status"}
         >

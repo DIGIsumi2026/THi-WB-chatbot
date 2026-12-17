@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { readSupabase, requireStaff, staffRequestResponse } from '../../lib/staff-access'
 
 const COLOMBO_OFFSET = 5.5 * 60 * 60 * 1000
+const PAGE_SIZE = 10
 type Range = '7d' | '30d' | 'month'
 type Aggregate = {
   answered: number
@@ -19,10 +20,17 @@ function colomboBounds() {
 }
 
 export async function GET(request: Request) {
-  const range = new URL(request.url).searchParams.get('range') ?? '7d'
+  const params = new URL(request.url).searchParams
+  const range = params.get('range') ?? '7d'
   if (range !== '7d' && range !== '30d' && range !== 'month') {
     return NextResponse.json({ error: 'Unknown SLA range.' }, { status: 400 })
   }
+  const requestedPage = params.get('page') ?? '1'
+  const page = Number(requestedPage)
+  if (!/^\d+$/.test(requestedPage) || page < 1 || !Number.isSafeInteger(page * PAGE_SIZE)) {
+    return NextResponse.json({ error: 'Invalid waiting queue page.' }, { status: 400 })
+  }
+  const offset = (page - 1) * PAGE_SIZE
 
   try {
     const db = await requireStaff(request)
@@ -34,9 +42,18 @@ export async function GET(request: Request) {
       readSupabase('sla-completed', () => db.rpc('thi_sla_completed_cycles', {
         p_start: new Date(chartStart).toISOString(), p_end: new Date(end).toISOString(),
       })),
-      readSupabase('sla-queue', () => db.from('thi_pending_sales_inquiries')
-        .select('id,customer_id,status,requested_at,display_name,phone,pending_message', { count: 'exact' })
-        .order('requested_at', { ascending: true }).order('id', { ascending: true }).limit(50)),
+      readSupabase('sla-queue', async () => {
+        const result = await db.from('thi_pending_sales_inquiries')
+          .select('id,customer_id,status,requested_at,display_name,phone,pending_message', { count: 'exact' })
+          .order('requested_at', { ascending: true }).order('id', { ascending: true })
+          .range(offset, offset + PAGE_SIZE - 1)
+        if (result.status !== 416) return result
+
+        // A shrinking queue can put the offset beyond the end of the live rows.
+        const { count, status, error } = await db.from('thi_pending_sales_inquiries')
+          .select('id', { count: 'exact', head: true })
+        return { data: [], count, status, error }
+      }),
       readSupabase('sla-urgent', () => db.from('thi_pending_sales_inquiries')
         .select('id', { count: 'exact', head: true })
         .lt('requested_at', new Date(Date.now() - 15 * 60_000).toISOString())),
@@ -60,6 +77,8 @@ export async function GET(request: Request) {
       buckets: aggregate?.buckets ?? { under5: 0, fiveTo15: 0, over15: 0 },
       waitingNow: queue.count ?? 0,
       urgentNow: urgent.count ?? 0,
+      page,
+      pageSize: PAGE_SIZE,
       daily,
       waitingItems: (queue.data ?? []).map(row => ({
         inquiryId: row.id,
