@@ -32,8 +32,8 @@
   color:#10283a;
   font-family:Arial,Helvetica,sans-serif;
 }
-.filterOptions {display:grid;width:150px;padding:5px;border:1px solid #d8e5e9;border-radius:10px;background:#fff;box-shadow:0 12px 28px rgba(20,43,66,.16);}
-.filterOptions button {border:0;border-radius:6px;background:transparent;padding:9px 12px;text-align:left;color:#29475a;cursor:pointer;}
+.filterOptions {display:grid;width:120px;padding:4px;border:1px solid #d8e5e9;border-radius:10px;background:#fff;box-shadow:0 12px 28px rgba(20,43,66,.16);}
+.filterOptions button {min-height:28px;border:0;border-radius:6px;background:transparent;padding:5px 9px;font-size:12px;text-align:left;color:#29475a;cursor:pointer;}
 .filterOptions button:hover,.selectedOption {background:#e4f5ec!important;color:#087a4c!important;}
 .filterOptions button:focus-visible {outline:2px solid #078b52;outline-offset:-2px;}
 .searchBox {display:flex;align-items:center;gap:8px;min-width:0;flex:1;min-height:40px;padding:0 11px;border:1px solid #cfdfe7;border-radius:9px;background:#fff;color:#6f8794;}
@@ -60,7 +60,7 @@
 .dateFields select,.dateFields input {width:100%;min-width:0;min-height:38px;border:1px solid #cfdfe7;border-radius:7px;background:#fff;padding:0 8px;color:#29475a;font:inherit;}
 .timezone {margin:12px 0;color:#6b8090;font-size:11px;}
 .pickerActions {display:flex;justify-content:flex-end;gap:8px;}
-.pickerActions button {min-height:36px;padding:0 14px;border:1px solid #cfdfe7;border-radius:8px;background:#fff;color:#29475a;cursor:pointer;}
+.pickerActions button {min-height:30px;padding:0 10px;border:1px solid #cfdfe7;border-radius:8px;background:#fff;color:#29475a;font-size:12px;cursor:pointer;}
 .pickerActions button:last-child {border-color:#008746;background:#008746;color:#fff;}
 .pickerActions button:disabled {opacity:.5;cursor:not-allowed;}
 .buttons {display:flex;gap:8px;flex-wrap:wrap;}

@@ -248,7 +248,7 @@ export default function HumanInquiryExport({accessToken}:{accessToken:string}) {
               setPreset('custom');setDraft(old=>({...old,to:event.target.value}))
             }}/></label>
           </div>
-          <p className={styles.timezone}>Dates use Sri Lanka time. The end date is included.</p>
+          <p className={styles.timezone}>End date is included</p>
           <div className={styles.pickerActions}>
             <button type="button" onClick={()=>{setDateOpen(false);dateRef.current?.focus({ preventScroll: true })}}>Cancel</button>
             <button type="button" disabled={invalid} onClick={()=>{setPeriod(draft);setDateOpen(false);dateRef.current?.focus({ preventScroll: true })}}>Update</button>
