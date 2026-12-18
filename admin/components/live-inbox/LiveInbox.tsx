@@ -5,6 +5,7 @@ import { ArrowDown, ArrowLeft, LoaderCircle, MessageCircle, Search, SendHorizont
 import { motion, useAnimate, useReducedMotion } from 'motion/react'
 import { DashboardRequestError, getDashboardJson, isConnectionFailure } from '../../app/lib/request-retry'
 import styles from './LiveInbox.module.css'
+import EmojiPicker from '../emoji-picker/EmojiPicker'
 
 export type InboxItem = {
   customer_id: string
@@ -117,6 +118,7 @@ export default function LiveInbox({ accessToken, inbox, nowMs, targetCustomer, o
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [chatError, setChatError] = useState('')
   const [draft, setDraft] = useState('')
+  const draftInput = useRef<HTMLInputElement>(null)
   const [sending, setSending] = useState(false)
   const [showLatest, setShowLatest] = useState(false)
   const sequence = useRef(0)
@@ -475,7 +477,10 @@ export default function LiveInbox({ accessToken, inbox, nowMs, targetCustomer, o
           </div>
           <form className={styles.composer} onSubmit={send}>
             <label className={styles.srOnly} htmlFor="thi-inbox-draft">Reply to customer</label>
-            <input id="thi-inbox-draft" value={draft} maxLength={3000}
+            <EmojiPicker key={selected.customer_id + String(sending || selected.status === 'bot_active' || selected.status === 'resolved')}
+              inputRef={draftInput} draft={draft} disabled={sending || selected.status === 'bot_active' || selected.status === 'resolved'}
+              onChange={value => { setDraft(value); sendKey.current = null; setChatError('') }} />
+            <input ref={draftInput} id="thi-inbox-draft" value={draft} maxLength={3000}
               onChange={event => { setDraft(event.target.value); sendKey.current = null; setChatError('') }}
               disabled={sending || selected.status === 'bot_active' || selected.status === 'resolved'}
               placeholder={selected.status === 'bot_active' ? 'Customer is using /bot' : selected.status === 'resolved' ? 'This inquiry is resolved' : 'Type a text reply…'} />

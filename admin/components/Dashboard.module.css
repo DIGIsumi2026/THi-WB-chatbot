@@ -175,10 +175,10 @@
 .chatComposer {display:flex;align-items:center;gap:7px;}
 .chatComposer input {flex:1;min-width:0;border:1px solid #d6e0e8;border-radius:9px;padding:10px;font:inherit;font-size:12px;}
 .chatComposer input:focus-visible {outline:2px solid #14985b;}
-.chatComposer button {display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#00844c;color:#fff;cursor:pointer;}
-.chatComposer button:hover:not(:disabled) {background:#006e40;}
-.chatComposer button:focus-visible {outline:2px solid #00844c;outline-offset:2px;}
-.chatComposer button:disabled {opacity:.55;cursor:not-allowed;}
+.chatComposer button[type="submit"] {display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#00844c;color:#fff;cursor:pointer;}
+.chatComposer button[type="submit"]:hover:not(:disabled) {background:#006e40;}
+.chatComposer button[type="submit"]:focus-visible {outline:2px solid #00844c;outline-offset:2px;}
+.chatComposer button[type="submit"]:disabled {opacity:.55;cursor:not-allowed;}
 .chatError {margin:0;color:#ab2e2e;font-size:11px;line-height:1.4;}
 .chatError button {border:0;background:none;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;}
 .chatNotice {margin:0;color:#718193;font-size:11px;line-height:1.4;}

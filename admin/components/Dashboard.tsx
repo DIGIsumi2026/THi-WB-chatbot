@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { ArcElement, CategoryScale, Chart as ChartJS, Filler, LinearScale, LineElement, PointElement, Tooltip, type ChartOptions, type Plugin } from "chart.js";
 import { Doughnut, Line } from "react-chartjs-2";
 import GooeyNav from "./GooeyNav";
+import EmojiPicker from "./emoji-picker/EmojiPicker";
 import { PENDING_PREVIEW_LIMIT, type DashboardRange, type DashboardStats } from "../app/lib/dashboard-types";
 import { motion, MotionConfig, useAnimate, useReducedMotion } from "motion/react";
 import type { LucideIcon } from "lucide-react";
@@ -394,6 +395,7 @@ function LiveConversation({ inquiryId, accessToken, onSent }: {
 }) {
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [draft, setDraft] = useState('');
+  const draftInput = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
@@ -553,7 +555,9 @@ function LiveConversation({ inquiryId, accessToken, onSent }: {
           </div>
           <form onSubmit={send} className={styles.chatComposer}>
             <label className={styles.srOnly} htmlFor="thi-chat-reply">Text reply to customer</label>
-            <input id="thi-chat-reply" value={draft} maxLength={3000} placeholder={blocked ? 'Customer is using the bot or chat is resolved' : 'Reply to customer…'}
+            <EmojiPicker key={String(inquiryId) + String(!conversation || blocked || sending)} inputRef={draftInput} draft={draft}
+              disabled={!conversation || blocked || sending} onChange={value => { setDraft(value); sendId.current = null; setError(''); }} />
+            <input ref={draftInput} id="thi-chat-reply" value={draft} maxLength={3000} placeholder={blocked ? 'Customer is using the bot or chat is resolved' : 'Reply to customer…'}
               disabled={!conversation || blocked || sending} onChange={event => { setDraft(event.target.value); sendId.current = null; setError(''); }} />
             <button type="submit" aria-label="Send message" title={sending ? 'Sending…' : 'Send message'}
               disabled={!conversation || blocked || sending || !draft.trim()}>
