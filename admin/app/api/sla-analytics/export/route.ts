@@ -1,8 +1,6 @@
 import { NextResponse } from 'next/server'
 import { readSupabase, requireStaff, staffRequestResponse } from '../../../lib/staff-access'
 
-
-
 type ExportRow = { received_at: string; username: string; contact_number: string; inquiry: string }
 const headers = [
   'Received date (SL)', 'WhatsApp username', 'Contact number', 'Inquiry',
@@ -24,10 +22,16 @@ function rowsForFile(rows: ExportRow[]) {
 }
 
 function safeCsvCell(value: string) {
-  // keep user-supplied names, phone numbers and messages from becoming formulas
-  // when the downloaded CSV is opened in spreadsheet software
+  // Keep user-supplied names, phone numbers and messages from becoming formulas
+  // when the downloaded CSV is opened in spreadsheet software.
   const safe = /^[\s\u0000-\u001f]*[=+\-@]/.test(value) ? `'${value}` : value
   return `"${safe.replaceAll('"', '""')}"`
+}
+
+function validIsoDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const date = new Date(`${value}T00:00:00Z`)
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
 export async function GET(request: Request) {
@@ -36,10 +40,15 @@ export async function GET(request: Request) {
   if (format !== 'csv' && format !== 'xlsx') {
     return NextResponse.json({ error: 'Choose CSV or Excel (.xlsx).' }, { status: 400 })
   }
-  const name = (search.get('name') ?? '').trim()
-  const phone = (search.get('phone') ?? '').trim()
-  if (name.length > 100 || phone.length > 40) {
-    return NextResponse.json({ error: 'The customer filter is too long.' }, { status: 400 })
+  const filterBy = search.get('filterBy') ?? 'all'
+  const query = (search.get('q') ?? '').trim()
+  const from = search.get('from') ?? ''
+  const to = search.get('to') ?? ''
+  if (!['all', 'name', 'number'].includes(filterBy) || query.length > 100) {
+    return NextResponse.json({ error: 'Invalid customer filter.' }, { status: 400 })
+  }
+  if (Boolean(from) !== Boolean(to) || (from && (!validIsoDate(from) || !validIsoDate(to) || from > to))) {
+    return NextResponse.json({ error: 'Select a valid date period.' }, { status: 400 })
   }
 
   try {
@@ -48,13 +57,14 @@ export async function GET(request: Request) {
     const batch = 500
     const maxRows = 5000
     for (let offset = 0; offset <= maxRows; offset += batch) {
-      const result = await readSupabase('human-enquiry-export', () => db.rpc('thi_human_enquiry_export', {
-        p_name: name, p_phone: phone, p_offset: offset, p_limit: batch,
+      const result = await readSupabase('human-enquiry-export', () => db.rpc('thi_human_enquiry_export_filtered', {
+        p_filter: filterBy, p_query: query, p_from: from || null, p_to: to || null,
+        p_offset: offset, p_limit: batch,
       }))
       const page = (result.data ?? []) as ExportRow[]
       all.push(...page)
       if (all.length > maxRows) {
-        return NextResponse.json({ error: 'More than 5,000 enquiries match. Narrow the name or phone filter.' }, { status: 413 })
+        return NextResponse.json({ error: 'More than 5,000 enquiries match. Narrow the search or date period.' }, { status: 413 })
       }
       if (page.length < batch) break
     }
@@ -87,7 +97,10 @@ export async function GET(request: Request) {
       added.eachCell({ includeEmpty: true }, cell => { cell.numFmt = '@' })
     }
     const bytes = await workbook.xlsx.writeBuffer()
-        return new Response(bytes as unknown as Uint8Array<ArrayBuffer>, {      headers: { ...commonHeaders,
+    // ExcelJS types this as its own Buffer, but returns binary bytes at runtime.
+    // Pass the byte view directly so an underlying Buffer offset is preserved.
+    return new Response(bytes as unknown as Uint8Array<ArrayBuffer>, {
+      headers: { ...commonHeaders,
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       },
     })
