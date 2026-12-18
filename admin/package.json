@@ -12,6 +12,7 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
     "chart.js": "^4.6.3",
+    "exceljs": "^4.4.0",
     "lucide-react": "^1.87.0",
     "motion": "^15.0.2",
     "next": "16.5.0",

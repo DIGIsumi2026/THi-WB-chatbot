@@ -27,6 +27,7 @@ import SalesTeamPage from "./sales-team/SalesTeamPage";
 //sla-page
 import SlaAnalyticsPage from "./sla-analytics/SlaAnalyticsPage";
 
+
 const metrics: {
   label: string;
   detail: string;

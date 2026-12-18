@@ -10,6 +10,7 @@ import type { CustomerChatTarget } from '../customers/CustomersPage'
 import customerStyles from '../customers/CustomersPage.module.css'
 import overviewStyles from '../Dashboard.module.css'
 import styles from './SlaAnalyticsPage.module.css'
+import HumanInquiryExport from './HumanInquiryExport'
 
 ChartJS.register(BarElement, CategoryScale, Filler, LinearScale, LineElement, PointElement, Tooltip)
 
@@ -241,11 +242,14 @@ export default function SlaAnalyticsPage({ accessToken, refreshSignal, nowMs, on
         {visible?.answered ? <BreakdownChart buckets={visible.buckets} reduced={reduced} />
           : <div className={styles.emptyChart}>{loading ? 'Loading reply times…' : 'No completed sales waits in this range.'}</div>}
       </section>
+
+      
     </div>
 
     <section className={styles.panel} aria-label="Waiting for sales replies">
       <div className={styles.heading}><h2><AlertTriangle size={20} /> Waiting for sales</h2>
-        <span className={styles.hint}>Longest waiting first · live queue</span></div>
+        <span className={styles.hint}>Longest waiting first · live queue</span>
+        </div>
       <div className={styles.tableScroll}>
         <table><thead><tr><th>Customer</th><th>Pending message</th><th>Waiting since (SL)</th>
           <th>Elapsed</th><th>Status</th><th>Chat</th></tr></thead>
@@ -285,9 +289,12 @@ export default function SlaAnalyticsPage({ accessToken, refreshSignal, nowMs, on
             onClick={() => selectPage(page - 1)}><ChevronLeft size={17} aria-hidden="true" /></button>
           <span>Page {data?.page ?? page} of {pages}</span>
           <button type="button" aria-label="Next page" disabled={page >= pages || loading}
-            onClick={() => selectPage(page + 1)}><ChevronRight size={17} aria-hidden="true" /></button>
+            onClick={() => selectPage(page + 1)}><ChevronRight size={17} aria-hidden="true" /></button>   
         </div>
       </footer>
     </section>
+
+    {/*export csv, xlx*/}
+      <HumanInquiryExport accessToken={accessToken} />
   </div>
 }

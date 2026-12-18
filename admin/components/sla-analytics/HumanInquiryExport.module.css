@@ -1,0 +1,25 @@
+.export {
+  border:1px solid #dce5eb;
+  border-radius:18px;
+  background:#f5f9fc;
+  box-shadow:0 10px 25px rgba(20,43,66,.05);
+  padding:20px 22px;
+  color:#10283a;
+}
+.export * {box-sizing:border-box;}
+.heading h2 {display:flex;align-items:center;gap:9px;margin:0;font-size:17px;font-weight:750;}
+.heading h2 svg {color:#07965a;}
+.heading p {margin:9px 0 0;color:#5b7688;font-size:12px;line-height:1.5;}
+.controls {display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-top:18px;}
+.filter {display:grid;gap:7px;min-width:200px;flex:1;color:#536f80;font-size:12px;font-weight:650;}
+.input {display:flex;align-items:center;gap:8px;min-height:40px;padding:0 11px;border:1px solid #cfdfe7;border-radius:9px;background:#fff;color:#6f8794;}
+.input:focus-within {outline:2px solid #9bd9b9;outline-offset:1px;}
+.input input {width:100%;border:0;outline:0;background:transparent;color:#10283a;font:inherit;}
+.buttons {display:flex;gap:8px;flex-wrap:wrap;}
+.buttons button {display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:0 13px;border:1px solid #acd8bf;border-radius:9px;background:#e4f5ec;color:#087a4c;font-size:12px;font-weight:700;cursor:pointer;transition:transform .18s ease,background .18s ease;}
+.buttons button:hover:not(:disabled) {background:#d1eedf;transform:scale(.97);}
+.buttons button:disabled {opacity:.65;cursor:wait;}
+.buttons button:focus-visible {outline:2px solid #057d49;outline-offset:2px;}
+.error {margin:12px 0 0;color:#a62935;font-size:12px;}
+@media(max-width:620px) {.filter {flex-basis:100%;}.buttons {width:100%;}.buttons button {flex:1;}}
+@media(prefers-reduced-motion:reduce) {.buttons button {transition:none;}}
