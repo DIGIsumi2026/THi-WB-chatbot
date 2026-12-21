@@ -771,6 +771,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
 
   //SLA-page
   const showSla = active === "sla";
+  const showProducts = active === "products";
 
   return (
   <MotionConfig reducedMotion="user">
@@ -793,7 +794,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
         <Header
           title={currentLabel}
           compact={showInbox}
-          hideSubtitle={showCustomers || showTeam}
+          hideSubtitle={showCustomers || showTeam || showProducts}
           onOpenNav={() => setMobileOpen(true)}
           onRefresh={() => {
             if (showInbox) void inbox.refresh();
@@ -808,7 +809,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
           refreshing={!!isLoading}
         />
 
-        {!showInbox && !showCustomers && !showTeam && !showSla && <div
+        {!showInbox && !showCustomers && !showTeam && !showSla && !showProducts && <div
           className={`${styles.demoNotice} ${statusMessage ? styles.noticeError : ""}`}
           role={statusMessage ? "alert" : "status"}
         >
