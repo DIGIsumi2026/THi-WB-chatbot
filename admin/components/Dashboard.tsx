@@ -31,6 +31,9 @@ import SlaAnalyticsPage from "./sla-analytics/SlaAnalyticsPage";
 //products-page
 import ProductsPage from "./products/ProductsPage";
 
+//settings page
+import BotSettingsPage from "./bot-settings/BotSettingsPage";
+
 
 const metrics: {
   label: string;
@@ -711,6 +714,9 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   //products-page
   const [productsRefresh, setProductsRefresh] = useState(0);
 
+  //settings-page
+  const [settingsRefresh, setSettingsRefresh] = useState(0);
+
   //live-chat
   const inbox = useLiveInbox(accessToken, onSessionExpired);
 
@@ -778,6 +784,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   //SLA-page
   const showSla = active === "sla";
   const showProducts = active === "products";
+  const showSettings = active === "settings";
 
   return (
   <MotionConfig reducedMotion="user">
@@ -800,7 +807,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
         <Header
           title={currentLabel}
           compact={showInbox}
-          hideSubtitle={showCustomers || showTeam || showProducts}
+          hideSubtitle={showCustomers || showTeam || showProducts || showSettings}
           onOpenNav={() => setMobileOpen(true)}
           onRefresh={() => {
             if (showInbox) void inbox.refresh();
@@ -814,12 +821,15 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
             //products-page
             if (showProducts) setProductsRefresh(value => value + 1);
 
+            //settings-page
+            if (showSettings) setSettingsRefresh(value => value + 1);
+
             onRefresh();
           }}
           refreshing={!!isLoading}
         />
 
-        {!showInbox && !showCustomers && !showTeam && !showSla && !showProducts && <div
+        {!showInbox && !showCustomers && !showTeam && !showSla && !showProducts && !showSettings && <div
           className={`${styles.demoNotice} ${statusMessage ? styles.noticeError : ""}`}
           role={statusMessage ? "alert" : "status"}
         >
@@ -880,6 +890,10 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
         ) : showProducts ? (
           <ProductsPage accessToken={accessToken} refreshSignal={productsRefresh} />
 
+          //settins-page
+        ) : showSettings ? (
+           <BotSettingsPage accessToken={accessToken} refreshSignal={settingsRefresh} />
+           
         ) : (
           <section className={styles.emptyPage}>
             <div className={styles.emptyPageIcon}><ArrowRight size={28} /></div>
