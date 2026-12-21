@@ -118,6 +118,10 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
           initial={reducedMotion ? false : { opacity: 0, y: 9 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28, delay: reducedMotion ? 0 : Math.min(index * 0.025, 0.18) }}>
           <ProductPhoto product={product} />
+          {visible?.canEdit && <button type="button" className={styles.editButton}
+            onClick={() => setEditingId(product.id)} aria-label={`Edit ${product.name}`}>
+            <Pencil size={17} aria-hidden="true" />
+          </button>}
           <div className={styles.cardBody}>
             <div className={styles.eyebrow}><span>{product.category}</span><span>#{product.catalog_item_no}</span></div>
             <h3>{product.name}</h3>
@@ -130,10 +134,6 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
                 {product.is_active ? stockLabel(product.availability_status) : 'Inactive'}
               </span>
             </div>
-            {visible?.canEdit && <button type="button" className={styles.editButton}
-              onClick={() => setEditingId(product.id)} aria-label={`Edit ${product.name}`}>
-              <Pencil size={15} aria-hidden="true" /> Edit details
-            </button>}
           </div>
         </motion.article>)}
       </div>
