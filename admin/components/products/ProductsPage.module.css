@@ -24,11 +24,15 @@
 .heading h2 svg {color:#078b52;}
 .heading p {margin:7px 0 0;color:#5b7688;font-size:12px;}
 .total {flex:none;padding:8px 11px;border-radius:9px;background:#e9f3ef;color:#087a4c;font-size:12px;font-weight:700;}
+.headingActions {display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.addButton {display:flex;align-items:center;gap:7px;min-height:38px;padding:7px 13px;border:1px solid #008746;border-radius:9px;background:#008746;color:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer;}
+.addButton:hover {background:#087a49;}
+.addButton:focus-visible {outline:2px solid #008746;outline-offset:2px;}
 .search {display:flex;align-items:center;gap:9px;max-width:490px;min-height:42px;margin:8px 24px 24px;padding:0 13px;border:1px solid #d4e1e8;border-radius:10px;background:#fff;color:#6a8291;}
 .search:focus-within {outline:2px solid #9bd9b9;outline-offset:1px;}
 .search input {width:100%;border:0;outline:0;background:transparent;color:#10283a;font:inherit;font-size:13px;}
 .grid {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:0 24px 24px;}
-/* Use column counts that divide a full 12-product page into complete rows. */
+/* Keep a 12-product page in complete rows at each container width. */
 @container product-directory (min-width:534px) {.grid {grid-template-columns:repeat(2,minmax(0,1fr));}}
 @container product-directory (min-width:785px) {.grid {grid-template-columns:repeat(3,minmax(0,1fr));}}
 @container product-directory (min-width:1036px) {.grid {grid-template-columns:repeat(4,minmax(0,1fr));}}

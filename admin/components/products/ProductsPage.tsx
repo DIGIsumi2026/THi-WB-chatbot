@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { ChevronLeft, ChevronRight, ImageOff, Package, Pencil, Search } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ImageOff, Package, Pencil, Plus, Search } from 'lucide-react'
 import ProductEditor from './ProductEditor'
 import styles from './ProductsPage.module.css'
 
@@ -20,7 +20,7 @@ type Product = {
   availability_status: string
   is_active: boolean
 }
-type ProductsResponse = { items: Product[]; total: number; page: number; pageSize: number; canEdit: boolean }
+type ProductsResponse = { items: Product[]; total: number; page: number; pageSize: number; canEdit: boolean; categories: string[] }
 
 function validPhoto(url: string | null) {
   if (!url) return null
@@ -59,6 +59,7 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
   const [editRefresh, setEditRefresh] = useState(0)
   const reducedMotion = useReducedMotion()
 
@@ -103,7 +104,11 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
       <div className={styles.heading}>
         <div><h2><Package size={21} aria-hidden="true" /> Products</h2>
           <p>Catalog items recorded in the database · photos load from their saved URLs</p></div>
-        <span className={styles.total}>{visible ? `${visible.total.toLocaleString()} products` : '—'}</span>
+        <div className={styles.headingActions}>
+          <span className={styles.total}>{visible ? `${visible.total.toLocaleString()} products` : '—'}</span>
+          {visible?.canEdit && <button type="button" className={styles.addButton}
+            onClick={() => setCreating(true)}><Plus size={18} aria-hidden="true" /> New product</button>}
+        </div>
       </div>
 
       <label className={styles.search}><Search size={18} aria-hidden="true" />
@@ -117,7 +122,7 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
         {(visible?.items ?? []).map((product, index) => <motion.article key={product.id} className={styles.card}
           initial={reducedMotion ? false : { opacity: 0, y: 9 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28, delay: reducedMotion ? 0 : Math.min(index * 0.025, 0.18) }}>
-          <ProductPhoto product={product} />
+          <ProductPhoto key={product.image_url ?? 'no-image'} product={product} />
           {visible?.canEdit && <button type="button" className={styles.editButton}
             onClick={() => setEditingId(product.id)} aria-label={`Edit ${product.name}`}>
             <Pencil size={17} aria-hidden="true" />
@@ -150,9 +155,17 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
         </div>
       </footer>
     </section>
-    {editingId && <ProductEditor id={editingId} accessToken={accessToken}
+    {editingId && <ProductEditor id={editingId} categories={data?.categories ?? []} accessToken={accessToken}
       onClose={() => setEditingId(null)} onSaved={() => {
         setEditingId(null)
+        setEditRefresh(value => value + 1)
+      }} />}
+    {creating && <ProductEditor id={null} categories={data?.categories ?? []} accessToken={accessToken}
+      onClose={() => setCreating(false)} onSaved={result => {
+        setCreating(false)
+        setQuery('')
+        setSearch('')
+        setPage(result.last_page ?? 1)
         setEditRefresh(value => value + 1)
       }} />}
   </div>
