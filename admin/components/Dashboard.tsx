@@ -28,6 +28,9 @@ import SalesTeamPage from "./sales-team/SalesTeamPage";
 //sla-page
 import SlaAnalyticsPage from "./sla-analytics/SlaAnalyticsPage";
 
+//products-page
+import ProductsPage from "./products/ProductsPage";
+
 
 const metrics: {
   label: string;
@@ -705,6 +708,9 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   const [slaRefresh, setSlaRefresh] = useState(0);
   const [targetCustomer, setTargetCustomer] = useState<InboxItem | null>(null);
 
+  //products-page
+  const [productsRefresh, setProductsRefresh] = useState(0);
+
   //live-chat
   const inbox = useLiveInbox(accessToken, onSessionExpired);
 
@@ -804,6 +810,10 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
 
             //sla-page
             if (showSla) setSlaRefresh(value => value + 1);
+
+            //products-page
+            if (showProducts) setProductsRefresh(value => value + 1);
+
             onRefresh();
           }}
           refreshing={!!isLoading}
@@ -865,6 +875,10 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
           <SlaAnalyticsPage accessToken={accessToken} refreshSignal={slaRefresh}
           nowMs={nowMs} onOpenChat={openCustomerChat}
           onOpenInbox={() => selectSection("inbox")} />
+        
+          //products-page
+        ) : showProducts ? (
+          <ProductsPage accessToken={accessToken} refreshSignal={productsRefresh} />
 
         ) : (
           <section className={styles.emptyPage}>
