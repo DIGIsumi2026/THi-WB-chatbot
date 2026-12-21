@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { ChevronLeft, ChevronRight, ImageOff, Package, Search } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ImageOff, Package, Pencil, Search } from 'lucide-react'
+import ProductEditor from './ProductEditor'
 import styles from './ProductsPage.module.css'
 
 type Product = {
@@ -19,7 +20,7 @@ type Product = {
   availability_status: string
   is_active: boolean
 }
-type ProductsResponse = { items: Product[]; total: number; page: number; pageSize: number }
+type ProductsResponse = { items: Product[]; total: number; page: number; pageSize: number; canEdit: boolean }
 
 function validPhoto(url: string | null) {
   if (!url) return null
@@ -57,6 +58,8 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
   const [loadedKey, setLoadedKey] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editRefresh, setEditRefresh] = useState(0)
   const reducedMotion = useReducedMotion()
 
   useEffect(() => {
@@ -89,7 +92,7 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
     }
     void load()
     return () => controller.abort()
-  }, [accessToken, search, page, refreshSignal])
+  }, [accessToken, search, page, refreshSignal, editRefresh])
 
   const visible = loadedKey === `${search}\u0000${page}` ? data : null
   const pages = Math.max(1, Math.ceil((visible?.total ?? 0) / (visible?.pageSize ?? 12)))
@@ -127,6 +130,10 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
                 {product.is_active ? stockLabel(product.availability_status) : 'Inactive'}
               </span>
             </div>
+            {visible?.canEdit && <button type="button" className={styles.editButton}
+              onClick={() => setEditingId(product.id)} aria-label={`Edit ${product.name}`}>
+              <Pencil size={15} aria-hidden="true" /> Edit details
+            </button>}
           </div>
         </motion.article>)}
       </div>
@@ -143,5 +150,10 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
         </div>
       </footer>
     </section>
+    {editingId && <ProductEditor id={editingId} accessToken={accessToken}
+      onClose={() => setEditingId(null)} onSaved={() => {
+        setEditingId(null)
+        setEditRefresh(value => value + 1)
+      }} />}
   </div>
 }
