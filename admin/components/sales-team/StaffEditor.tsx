@@ -99,7 +99,7 @@ export default function StaffEditor({ member, currentUserId, accessToken, onClos
         {error && <p className={styles.error} role="alert">{error}</p>}
         {notice && <p className={styles.success} role="status">{notice}</p>}
         {!member ? <form onSubmit={create} className={styles.form}>
-          <label>Full name<input ref={firstInput} value={name} maxLength={100} required disabled={busy || created}
+          <label>User name<input ref={firstInput} value={name} maxLength={100} required disabled={busy || created}
             onChange={event => setName(event.target.value)} /></label>
           <label>Sign-in email<input type="email" value={email} maxLength={254} required disabled={busy || created}
             onChange={event => setEmail(event.target.value)} /></label>
