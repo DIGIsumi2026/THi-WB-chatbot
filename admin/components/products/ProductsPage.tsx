@@ -1,8 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { motion, useReducedMotion } from 'motion/react'
-import { ChevronLeft, ChevronRight, ImageOff, Package, Pencil, Plus, Search } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, ImageOff, Package, Pencil, Plus, Search } from 'lucide-react'
 import ProductEditor from './ProductEditor'
 import styles from './ProductsPage.module.css'
 
@@ -48,6 +49,128 @@ function stockLabel(value: string) {
   if (value === 'limited') return 'Limited · confirm with sales'
   if (value === 'out_of_stock') return 'Out of stock'
   return 'Availability unverified'
+}
+
+function ProductFilter({ label, allLabel, options, value, disabled, onChange }: {
+  label: string; allLabel: string; options: string[]; value: string
+  disabled?: boolean; onChange: (value: string) => void
+}) {
+  const id = useId()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const highlight = useRef<HTMLSpanElement>(null)
+  const [open, setOpen] = useState(false)
+  const [hovered, setHovered] = useState<number | null>(null)
+  const selected = Math.max(0, options.indexOf(value) + 1)
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const button = trigger.current
+    const popup = menu.current
+    if (!button || !popup) return
+    const viewport = window.visualViewport
+    const position = () => {
+      const rect = button.getBoundingClientRect()
+      const left = (viewport?.offsetLeft ?? 0) + 8
+      const top = (viewport?.offsetTop ?? 0) + 8
+      const right = left + (viewport?.width ?? document.documentElement.clientWidth) - 16
+      const bottom = top + (viewport?.height ?? document.documentElement.clientHeight) - 16
+      if (rect.bottom <= top || rect.top >= bottom) { setOpen(false); return }
+      const width = Math.max(0, Math.min(Math.max(rect.width, 300), right - left))
+      const belowTop = Math.max(top, rect.bottom + 6)
+      const aboveBottom = Math.min(bottom, rect.top - 6)
+      const below = Math.max(0, bottom - belowTop)
+      const above = Math.max(0, aboveBottom - top)
+      popup.style.width = `${width}px`
+      const height = popup.scrollHeight + 2
+      const flip = below < height && above > below
+      popup.style.maxHeight = `${flip ? above : below}px`
+      popup.style.left = `${Math.max(left, Math.min(rect.left, right - width))}px`
+      popup.style.top = `${flip ? aboveBottom - popup.offsetHeight : belowTop}px`
+    }
+    position()
+    popup.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus()
+    const dismiss = (event: PointerEvent | FocusEvent) => {
+      if (event.target instanceof Node && !button.contains(event.target) && !popup.contains(event.target)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('focusin', dismiss)
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    viewport?.addEventListener('resize', position)
+    viewport?.addEventListener('scroll', position)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('focusin', dismiss)
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+      viewport?.removeEventListener('resize', position)
+      viewport?.removeEventListener('scroll', position)
+    }
+  }, [open, options.length])
+
+  useLayoutEffect(() => {
+    const pill = highlight.current
+    const row = menu.current?.querySelector<HTMLButtonElement>('[data-highlighted="true"]')
+    if (!pill || !row) return
+    const align = () => {
+      pill.style.height = `${row.offsetHeight}px`
+      pill.style.transform = `translateY(${row.offsetTop}px)`
+    }
+    align()
+    const observer = new ResizeObserver(align)
+    observer.observe(row)
+    if (row.parentElement) observer.observe(row.parentElement)
+    return () => observer.disconnect()
+  }, [open, hovered, selected, options.length])
+
+  function close() {
+    setOpen(false)
+    trigger.current?.focus({ preventScroll: true })
+  }
+
+  return <div className={styles.filterSelect}>
+    <button ref={trigger} type="button" className={styles.filterButton} disabled={disabled}
+      aria-label={`${label}: ${value || allLabel}`} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined}
+      onClick={() => { setHovered(null); setOpen(!open) }}
+      onKeyDown={event => {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+        event.preventDefault()
+        setHovered(null)
+        setOpen(true)
+      }}>
+      <span>{value || allLabel}</span><ChevronDown size={14} aria-hidden="true" />
+    </button>
+    {open && createPortal(
+      <div ref={menu} id={id} className={styles.filterOptions} role="listbox" aria-label={label}
+        onPointerLeave={() => setHovered(null)} onKeyDown={event => {
+          if (event.key === 'Escape' || event.key === 'Tab') {
+            if (event.key === 'Escape') event.preventDefault()
+            close()
+            return
+          }
+          const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
+          const index = buttons.findIndex(button => button === event.target)
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+            : event.key === 'ArrowDown' ? index + 1 : event.key === 'ArrowUp' ? index - 1 : null
+          if (next === null) return
+          event.preventDefault()
+          setHovered(null)
+          buttons[Math.max(0, Math.min(next, buttons.length - 1))]?.focus()
+        }}>
+        <div className={styles.filterRows} role="presentation">
+          <span ref={highlight} className={styles.filterHighlight} aria-hidden="true" />
+          {['', ...options].map((option, index) => (
+            <button key={option} type="button" role="option" aria-selected={index === selected} tabIndex={-1}
+              data-highlighted={index === (hovered ?? selected)}
+              onPointerEnter={event => { if (event.pointerType === 'mouse') setHovered(index) }}
+              onClick={() => { if (option !== value) onChange(option); close() }}>
+              {option || allLabel}
+            </button>
+          ))}
+        </div>
+      </div>, document.body)}
+  </div>
 }
 
 export default function ProductsPage({ accessToken, refreshSignal }: {
@@ -131,25 +254,14 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
           <input value={query} maxLength={80} placeholder="Search name, brand, category or model"
             onChange={event => { setQuery(event.target.value); setPage(1) }} />
         </label>
-        <label className={styles.filterSelect}>
-          <span className={styles.srOnly}>Category</span>
-          <select value={category} onChange={event => {
-            setCategory(event.target.value)
+        <ProductFilter label="Filter by category" allLabel="All categories" options={data?.categories ?? []}
+          value={category} onChange={value => {
+            setCategory(value)
             setBrand('')
             setPage(1)
-          }} aria-label="Filter by category">
-            <option value="">All categories</option>
-            {(data?.categories ?? []).map(option => <option key={option} value={option}>{option}</option>)}
-          </select>
-        </label>
-        <label className={styles.filterSelect}>
-          <span className={styles.srOnly}>Brand</span>
-          <select value={brand} onChange={event => { setBrand(event.target.value); setPage(1) }}
-            aria-label="Filter by brand" disabled={loading && !data}>
-            <option value="">All brands</option>
-            {availableBrands.map(option => <option key={option} value={option}>{option}</option>)}
-          </select>
-        </label>
+          }} />
+        <ProductFilter label="Filter by brand" allLabel="All brands" options={availableBrands} value={brand}
+          disabled={loading && !data} onChange={value => { setBrand(value); setPage(1) }} />
         {(query || category || brand) && <button type="button" className={styles.clearFilters}
           onClick={() => { setQuery(''); setSearch(''); setCategory(''); setBrand(''); setPage(1) }}>
           Clear filters
