@@ -64,7 +64,7 @@ export default function SalesTeamPage({ accessToken, refreshSignal }: {
     <motion.section className={styles.summary} initial={entrance} animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.38, ease: 'easeOut' }} aria-label="Team summary">
       <div className={styles.summaryIcon}><UsersRound size={24} aria-hidden="true" /></div>
-      <div><span className={styles.eyebrow}>THi DASHBOARD</span>
+      <div>
         <h2>Sales Team</h2>
         <p>Staff accounts with dashboard access</p></div>
       <strong className={styles.count} aria-label={`${members?.length ?? 0} staff accounts`}>
