@@ -13,7 +13,8 @@
 .facts div{display:flex;justify-content:space-between;gap:16px}.facts dt{color:#667e88;font-size:12px}.facts dd{max-width:65%;margin:0;font-size:12px;text-align:right;overflow-wrap:anywhere}
 .note{margin:16px 0 0}.note code,.facts code{font-size:12px;color:#087747}
 .carousel{display:grid;grid-template-columns:38px minmax(0,1fr) 38px;align-items:center;gap:10px}
-.messageGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}
+.historyViewport{display:grid;min-width:0;overflow:clip}
+.messageGrid{grid-area:1/1;align-self:start;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}
 .message{min-width:0;min-height:205px;padding:15px;border:1px solid #e2ebef;border-radius:12px;background:#fff}
 .messageMeta{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:13px}
 .messageMeta strong{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

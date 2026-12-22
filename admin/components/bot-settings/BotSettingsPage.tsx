@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Activity, Bot, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert,
   FlaskConical, History, MessageSquareText, RefreshCw, Wifi, WifiOff } from 'lucide-react'
 import styles from './BotSettingsPage.module.css'
@@ -37,6 +38,11 @@ const dateFormat = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Colombo', day: '2-digit', month: 'short', year: 'numeric',
   hour: '2-digit', minute: '2-digit',
 })
+const historySlide = {
+  enter: (direction: number) => ({ x: direction * 100 + '%' }),
+  center: { x: '0%' },
+  exit: (direction: number) => ({ x: direction * -100 + '%' }),
+}
 function dateTime(value: string | null | undefined) {
   if (!value || Number.isNaN(Date.parse(value))) return 'No record'
   return `${dateFormat.format(new Date(value))} SL`
@@ -59,6 +65,9 @@ export default function BotSettingsPage({ accessToken, refreshSignal }: {
   const [diagnosticError, setDiagnosticError] = useState('')
   const [checking, setChecking] = useState(false)
   const [messagePage, setMessagePage] = useState(0)
+  const [direction, setDirection] = useState(0)
+  const sliding = useRef(false)
+  const reducedMotion = useReducedMotion()
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -66,7 +75,11 @@ export default function BotSettingsPage({ accessToken, refreshSignal }: {
         headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store', signal,
       })
       const result = await jsonResponse<Snapshot>(response)
-      if (!signal?.aborted) { setSnapshot(result); setError('') }
+      if (!signal?.aborted) {
+        if (!result.humanMessages.length) sliding.current = false
+        setSnapshot(result)
+        setError('')
+      }
     } catch (cause) {
       if (!signal?.aborted) setError(cause instanceof Error ? cause.message : 'Could not load bot settings.')
     } finally { if (!signal?.aborted) setLoading(false) }
@@ -108,14 +121,25 @@ export default function BotSettingsPage({ accessToken, refreshSignal }: {
   const messageCount = snapshot?.humanMessages.length ?? 0
   const totalPages = Math.max(1, Math.ceil(messageCount / 2))
   const page = Math.min(messagePage, totalPages - 1)
+  function changeMessagePage(step: number) {
+    const next = page + step
+    if (sliding.current || next < 0 || next >= totalPages) return
+    sliding.current = !reducedMotion
+    setDirection(reducedMotion ? 0 : step)
+    setMessagePage(next)
+  }
   const visibleMessages = snapshot?.humanMessages.slice(page * 2, page * 2 + 2) ?? []
+  const panelInitial = reducedMotion ? false : { opacity: 0, y: 14 }
+  const panelVisible = { opacity: 1, y: 0 }
 
   return <div className={styles.page} aria-busy={loading}>
     {error && <p className={styles.error} role="alert">{error}</p>}
     {loading && !snapshot && <p className={styles.loading} role="status">Loading bot diagnostics…</p>}
     {snapshot && <>
       <div className={styles.topGrid}>
-        <section className={styles.panel} aria-label="Connection health">
+        <motion.section className={styles.panel} aria-label="Connection health"
+          initial={reducedMotion ? false : { opacity: 0, y: 12 }} animate={panelVisible}
+          transition={{ duration: 0.38, ease: 'easeOut' }}>
           <h3>{health?.status === 'online' && !stale ? <Wifi size={20} /> : <WifiOff size={20} />} Connection health</h3>
           <div className={styles.stat}><strong className={health?.status === 'online' && !stale ? styles.good : styles.warn}>
             {stale ? 'Online · record may be stale' : healthText}</strong><small>Last reported state</small></div>
@@ -125,8 +149,9 @@ export default function BotSettingsPage({ accessToken, refreshSignal }: {
             {health?.last_error && <div><dt>Last error</dt><dd>{health.last_error}</dd></div>}
           </dl>
           <p className={styles.note}>Based on the stored WhatsApp connection record. A recent heartbeat is needed to confirm the process is still running.</p>
-        </section>
-        <section className={styles.panel} aria-label="Bot status">
+        </motion.section>
+        <motion.section className={styles.panel} aria-label="Bot status"
+          initial={panelInitial} animate={panelVisible} transition={{ duration: 0.45, delay: 0.15 }}>
           <h3><Activity size={20} /> Bot status</h3>
           <div className={styles.statsRow}>
             <div className={styles.stat}><strong>{snapshot.sessions.active}</strong><small>Active /bot sessions</small></div>
@@ -137,10 +162,11 @@ export default function BotSettingsPage({ accessToken, refreshSignal }: {
             <div><dt>Customer commands</dt><dd><code>/bot</code> and <code>/stop</code></dd></div>
           </dl>
           <p className={styles.note}>Active sessions exclude expired entries. These counts do not indicate whether the worker’s BOT_ENABLED setting is on.</p>
-        </section>
+        </motion.section>
       </div>
 
-      <section className={styles.panel} aria-label="Testing">
+      <motion.section className={styles.panel} aria-label="Testing"
+        initial={panelInitial} animate={panelVisible} transition={{ duration: 0.45, delay: 0.23 }}>
         <div className={styles.sectionHead}><h3><FlaskConical size={20} /> Testing</h3></div>
         <p className={styles.note}>Enter a contact number to inspect its recorded bot session. This check does not send WhatsApp messages or change the customer’s state.</p>
         <form className={styles.testForm} onSubmit={checkNumber}>
@@ -159,9 +185,10 @@ export default function BotSettingsPage({ accessToken, refreshSignal }: {
             <span>No recorded customer matches {diagnostic.phone}. This does not determine whether the number is allowlisted in the bot service.</span></>}
         </div>}
         <p className={styles.note}>For full details check the Live Inbox.</p>
-      </section>
+      </motion.section>
 
-      <section className={styles.panel} aria-label="Login history">
+      <motion.section className={styles.panel} aria-label="Login history"
+        initial={panelInitial} animate={panelVisible} transition={{ duration: 0.45, delay: 0.31 }}>
         <div className={styles.sectionHead}><h3><History size={20} /> Login history</h3>
           <span>Recent login and logout events</span></div>
         {snapshot.loginHistory.length ? <div className={styles.tableScroll}>
@@ -181,17 +208,24 @@ export default function BotSettingsPage({ accessToken, refreshSignal }: {
           ? 'No staff login or logout events are available yet. Check that database audit logging is enabled.'
           : 'Auth audit records are unavailable. Enable database audit logging in Supabase Auth settings.'}</p>}
         <p className={styles.note}>Shows recorded Auth events for staff accounts. The role is the user’s current role, and a logout event does not cover an expired session.</p>
-      </section>
+      </motion.section>
 
-      <section className={styles.panel} aria-label="Human sales activity history">
+      <motion.section className={styles.panel} aria-label="Human sales activity history"
+        initial={panelInitial} animate={panelVisible} transition={{ duration: 0.45, delay: 0.39 }}>
         <div className={styles.sectionHead}><h3><MessageSquareText size={20} /> Activity history</h3>
           <span>Latest human sales messages </span></div>
         {messageCount ? <div className={styles.carousel}>
           <button type="button" className={styles.navButton} disabled={page === 0}
-            aria-label="Previous messages" onClick={() => setMessagePage(value => Math.max(0, value - 1))}>
+            aria-label="Previous messages" onClick={() => changeMessagePage(-1)}>
             <ChevronLeft size={20} aria-hidden="true" />
           </button>
-          <div className={styles.messageGrid} aria-live="polite">
+          <motion.div className={styles.historyViewport} aria-live="polite" layout={reducedMotion ? false : 'size'}
+            transition={{ layout: { duration: 0.24, ease: 'easeOut' } }}>
+            <AnimatePresence initial={false} custom={reducedMotion ? 0 : direction}>
+              <motion.div key={page} className={styles.messageGrid} custom={reducedMotion ? 0 : direction}
+                variants={historySlide} initial="enter" animate="center" exit="exit"
+                transition={{ duration: reducedMotion ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] }}
+                onAnimationComplete={variant => { if (variant === 'center') sliding.current = false }}>
             {visibleMessages.map(message => <article key={message.id} className={styles.message}>
               <div className={styles.messageMeta}><strong>{message.customerName || message.phone || 'Customer'}
                 {message.customerName && message.phone && <small className={styles.contactNumber}>{message.phone}</small>}</strong>
@@ -202,14 +236,16 @@ export default function BotSettingsPage({ accessToken, refreshSignal }: {
                   {message.replyAt && ` · ${dateTime(message.replyAt)}`}</span>{message.replyBody}</p>
                 : <p className={styles.waitingReply}>No recorded sales reply for this message.</p>}
             </article>)}
-          </div>
+              </motion.div>
+            </AnimatePresence>
+          </motion.div>
           <button type="button" className={styles.navButton} disabled={page >= totalPages - 1}
-            aria-label="Next messages" onClick={() => setMessagePage(value => Math.min(totalPages - 1, value + 1))}>
+            aria-label="Next messages" onClick={() => changeMessagePage(1)}>
             <ChevronRight size={20} aria-hidden="true" />
           </button>
         </div> : <p className={styles.empty}>No human-directed customer messages have been recorded yet.</p>}
         {messageCount > 0 && <p className={styles.pageCount}>Showing {page * 2 + 1}–{Math.min((page + 1) * 2, messageCount)} of {messageCount} customers</p>}
-      </section>
+      </motion.section>
     </>}
   </div>
 }
