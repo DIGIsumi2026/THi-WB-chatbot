@@ -13,6 +13,11 @@ export async function GET(request: Request) {
     const role = await readSupabase('bot-settings-role', () => db.rpc('thi_my_staff_role'))
     if (role.data !== 'admin') return forbidden()
     const result = await readSupabase('bot-settings-dashboard', () => db.rpc('thi_admin_bot_dashboard'))
+    const data = result.data as { humanMessages?: unknown; loginHistory?: unknown } | null
+    if (!data || !Array.isArray(data.humanMessages) || !Array.isArray(data.loginHistory)) {
+      return NextResponse.json({ error: 'Apply the settings history migration 023.' },
+        { status: 503, headers: noStore })
+    }
     return NextResponse.json(result.data, { headers: noStore })
   } catch (error) {
     return staffRequestResponse(error, 'Could not load bot diagnostics. Verify migration 021.')

@@ -1,8 +1,9 @@
 .page{min-width:0;padding:0 0 32px;color:#10283a}.page *{box-sizing:border-box}
-.panel h3 svg{color:#078b52}
-.note{color:#637d89;font-size:13px;line-height:1.5}
-.testForm button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px 14px;border:1px solid #b9dec9;border-radius:9px;background:#e6f5ec;color:#087747;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
-.testForm button:disabled{opacity:.55;cursor:default}
+.intro{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:18px}
+.intro h2{display:flex;align-items:center;gap:10px;margin:0;font-size:22px}.intro h2 svg,.panel h3 svg{color:#078b52}
+.intro p,.note{color:#637d89;font-size:13px;line-height:1.5}.intro p{margin:6px 0 0}
+.intro button,.testForm button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px 14px;border:1px solid #b9dec9;border-radius:9px;background:#e6f5ec;color:#087747;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.intro button:disabled,.testForm button:disabled{opacity:.55;cursor:default}
 .topGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-bottom:18px}
 .panel{min-width:0;margin:0 0 18px;padding:23px;border:1px solid #dce5eb;border-radius:18px;background:#f6fafc;box-shadow:0 10px 25px rgba(20,43,66,.05)}
 .topGrid .panel{margin:0}.panel h3{display:flex;align-items:center;gap:9px;margin:0 0 18px;font-size:18px}
@@ -11,11 +12,28 @@
 .statsRow{display:flex;gap:38px;flex-wrap:wrap}.facts{display:grid;gap:11px;margin:19px 0 0;padding-top:16px;border-top:1px solid #e2ebef}
 .facts div{display:flex;justify-content:space-between;gap:16px}.facts dt{color:#667e88;font-size:12px}.facts dd{max-width:65%;margin:0;font-size:12px;text-align:right;overflow-wrap:anywhere}
 .note{margin:16px 0 0}.note code,.facts code{font-size:12px;color:#087747}
-.messageGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.message{min-width:0;padding:15px;border:1px solid #e2ebef;border-radius:12px;background:#fff}.message p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px;font-size:13px;line-height:1.5}.message small{color:#667e88;font-size:11px}
+.carousel{display:grid;grid-template-columns:38px minmax(0,1fr) 38px;align-items:center;gap:10px}
+.messageGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}
+.message{min-width:0;min-height:205px;padding:15px;border:1px solid #e2ebef;border-radius:12px;background:#fff}
+.messageMeta{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:13px}
+.messageMeta strong{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.message small,.messageMeta small{color:#667e88;font-size:11px;white-space:nowrap}
+.messageMeta .contactNumber{display:block;margin-top:3px;font-weight:400}
+.bubble{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 9px;padding:9px 11px;border-radius:10px;background:#eef4f7;font-size:12px;line-height:1.5}
+.bubble span{display:block;margin-bottom:3px;color:#557482;font-size:10px;font-weight:700}
+.salesBubble{margin-left:20px;background:#e5f5ec}.salesBubble span{color:#087747}
+.waitingReply{margin:10px 0 0;color:#788d98;font-size:11px}
+.navButton{display:grid;place-items:center;width:38px;height:38px;padding:0;border:1px solid #d3e0e6;border-radius:50%;background:#fff;color:#315a64;cursor:pointer}
+.navButton:disabled{opacity:.35;cursor:default}.pageCount{margin:12px 0 0;color:#637d89;font-size:12px;text-align:center}
+.tableScroll{overflow-x:auto}.loginTable{width:100%;min-width:600px;border-collapse:collapse}
+.loginTable th,.loginTable td{padding:12px 15px;border-bottom:1px solid #e1e9ed;text-align:left;font-size:12px}
+.loginTable th{background:#eaf1f6;color:#526f7e;font-size:11px}.loginTable td small{display:block;margin-top:3px;color:#6a818d}
+.loggedIn,.loggedOut{display:inline-block;padding:5px 9px;border-radius:12px;font-size:11px;font-weight:700;white-space:nowrap}
+.loggedIn{background:#e4f5ec;color:#087747}.loggedOut{background:#f0f2f5;color:#687986}
 .testForm{display:grid;gap:7px;margin-top:18px;max-width:650px}.testForm label{color:#395966;font-size:12px;font-weight:700}.testForm div{display:flex;gap:9px}.testForm input{min-width:0;flex:1;padding:9px 12px;border:1px solid #d2dfe6;border-radius:9px;background:#fff;color:#10283a;font:inherit;font-size:13px}
 .result{display:grid;gap:8px;margin-top:17px;padding:14px;border:1px solid #d5e7dc;border-radius:10px;background:#fff;font-size:13px}.result strong{display:flex;align-items:center;gap:8px}.result svg{color:#078b52}.result span{color:#486674}
-.timeline{display:grid;gap:0;margin:0;padding:0;list-style:none}.timeline li{display:flex;gap:12px;padding:12px 0;border-top:1px solid #e3ebef}.eventIcon{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:9px;background:#e7f5ed;color:#078b52}.timeline strong{display:block;font-size:13px}.timeline small{display:block;margin-top:4px;color:#637d89;font-size:11px}.timeline p{margin:8px 0 0;color:#486674;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .empty,.loading{margin:0;padding:15px;color:#637d89;font-size:13px}.error{margin:0 0 16px;padding:12px;border-radius:9px;background:#fff0ef;color:#9b3333;font-size:13px}
 .page button:focus-visible,.page input:focus-visible{outline:2px solid #078b52;outline-offset:2px}
-@media(max-width:850px){.topGrid{grid-template-columns:1fr}.messageGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:570px){.sectionHead{align-items:flex-start;flex-direction:column}.panel{padding:17px}.messageGrid{grid-template-columns:1fr}.testForm div{flex-direction:column}.facts div{flex-direction:column;gap:3px}.facts dd{max-width:none;text-align:left}}
+@media(max-width:850px){.topGrid{grid-template-columns:1fr}}
+@media(max-width:650px){.carousel{grid-template-columns:32px minmax(0,1fr) 32px;gap:5px}.navButton{width:32px;height:32px}.messageGrid{grid-template-columns:1fr}}
+@media(max-width:570px){.intro,.sectionHead{align-items:flex-start;flex-direction:column}.panel{padding:17px}.testForm div{flex-direction:column}.facts div{flex-direction:column;gap:3px}.facts dd{max-width:none;text-align:left}.messageMeta{flex-direction:column;gap:3px}}
