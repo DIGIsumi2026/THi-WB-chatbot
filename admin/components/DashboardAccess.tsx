@@ -29,11 +29,17 @@ export default function DashboardAccess() {
   const [shake, setShake] = useState(false)
   const [holdLogin, setHoldLogin] = useState(false)
   const [leavingLogin, setLeavingLogin] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
   const [data, setData] = useState<DashboardStats | null>(null)
   const [loading, setLoading] = useState(false)
   const [range, setRange] = useState<DashboardRange>('7d')
   const dashboardRequest = useRef<AbortController | null>(null)
   const currentToken = useRef<string | null>(null)
+  const signOutTimer = useRef<number | null>(null)
+
+  useEffect(() => () => {
+    if (signOutTimer.current !== null) window.clearTimeout(signOutTimer.current)
+  }, [])
 
   const cancelRefresh = useCallback(() => {
     dashboardRequest.current?.abort()
@@ -176,6 +182,7 @@ export default function DashboardAccess() {
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!supabase || busy) return
+    setSigningOut(false)
     setBusy(true)
     setShake(false)
     setMessage('')
@@ -204,7 +211,7 @@ export default function DashboardAccess() {
     {reconnecting ? 'Connection interrupted. Reconnecting to THi Dashboard…' : 'Loading THi Dashboard…'}
   </div>
   if (!session || holdLogin) return (
-    <main className={`${styles.loginPage} ${leavingLogin ? styles.loginLeaving : ''} ${manrope.className}`}>
+    <main className={`${styles.loginPage} ${leavingLogin ? styles.screenLeaving : signingOut ? styles.loginEnter : ''} ${manrope.className}`}>
       <Image src={imageAssets.loginBackground} alt="" fill priority sizes="100vw" className={styles.backgroundImage} />
       <div className={styles.backgroundShade} aria-hidden="true" />
       <div className={styles.loginContent}>
@@ -245,12 +252,33 @@ export default function DashboardAccess() {
     </main>
   )
 
+  function signOut() {
+    const client = supabase
+    if (!client || signingOut) return
+    setSigningOut(true)
+    setMessage('')
+    async function finishSignOut() {
+      signOutTimer.current = null
+      if (!client || !currentToken.current) return
+      try {
+        const { error } = await client.auth.signOut()
+        if (error) throw error
+      } catch {
+        if (!currentToken.current) return
+        setSigningOut(false)
+        setMessage('Could not sign out. Please try again.')
+      }
+    }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) void finishSignOut()
+    else signOutTimer.current = window.setTimeout(() => void finishSignOut(), EXIT_DURATION)
+  }
+
   return (
-    <div className={`${manrope.className} ${styles.dashboardEnter}`}>
+    <div className={`${manrope.className} ${signingOut ? styles.screenLeaving : styles.dashboardEnter}`} inert={signingOut}>
       <DashboardStep2 liveData={data} isLoading={loading} range={range} onRangeChange={changeRange}
         accessToken={session.access_token} onSent={() => void refresh(session.access_token, range)}
         onRefresh={() => void refresh(session.access_token, range)}
-        onSignOut={() => void supabase?.auth.signOut()} onSessionExpired={onSessionExpired} statusMessage={message} />
+        onSignOut={signOut} onSessionExpired={onSessionExpired} statusMessage={message} />
     </div>
   )
 }

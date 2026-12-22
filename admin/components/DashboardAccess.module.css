@@ -145,8 +145,8 @@
   margin-top:10px;
   border:0;
   border-radius:11px;
-  background:#0e9252;
-  color:#fff;
+  background:#ffffff;
+  color:#000000;
   font:inherit;
   font-size:14px;
   font-weight:800;
@@ -154,7 +154,8 @@
   transition:background .2s ease,transform .2s ease;
 }
 .submit:hover:not(:disabled) {
-  background:#0caf63;
+  background:#9d8a10;
+  color:#f3f6f6;
   transform:translateY(-1px);
 }
 .submit:disabled,.showPassword:disabled {
