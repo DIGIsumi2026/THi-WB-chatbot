@@ -9,18 +9,23 @@ export async function GET(request: Request) {
   const search = new URL(request.url).searchParams
   const page = Number(search.get('page') ?? '1')
   const query = (search.get('q') ?? '').trim()
-  if (!Number.isInteger(page) || page < 1 || page > 10000 || query.length > 80) {
-    return NextResponse.json({ error: 'Invalid product search or page.' }, { status: 400 })
+  const category = (search.get('category') ?? '').trim()
+  const brand = (search.get('brand') ?? '').trim()
+  if (!Number.isInteger(page) || page < 1 || page > 10000 || query.length > 80 ||
+    category.length > 200 || brand.length > 200) {
+    return NextResponse.json({ error: 'Invalid product search or filter.' }, { status: 400 })
   }
 
   try {
     const db = await requireStaff(request)
-    const [result, role, categories] = await Promise.all([
-      readSupabase('products-gallery', () => db.rpc('thi_staff_products_gallery', {
-      p_search: query, p_page: page, p_page_size: PAGE_SIZE,
+    const [result, role, categories, brands] = await Promise.all([
+      readSupabase('products-gallery', () => db.rpc('thi_staff_products_gallery_filtered', {
+        p_search: query, p_page: page, p_page_size: PAGE_SIZE,
+        p_category: category, p_brand: brand,
       })),
       readSupabase('products-role', () => db.rpc('thi_my_staff_role')),
       readSupabase('product-categories', () => db.rpc('thi_staff_product_categories')),
+      readSupabase('product-brands', () => db.rpc('thi_staff_product_brands', { p_category: category })),
     ])
     const items = result.data ?? []
     return NextResponse.json({
@@ -30,9 +35,11 @@ export async function GET(request: Request) {
       pageSize: PAGE_SIZE,
       canEdit: role.data === 'admin',
       categories: categories.data ?? [],
+      brands: brands.data ?? [],
+      filterCategory: category,
     }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
-    return staffRequestResponse(error, 'Could not load products. Verify the products gallery migration.')
+    return staffRequestResponse(error, 'Could not load products. Verify migration 024 for category and brand filters.')
   }
 }
 

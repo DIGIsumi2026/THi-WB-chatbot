@@ -20,7 +20,10 @@ type Product = {
   availability_status: string
   is_active: boolean
 }
-type ProductsResponse = { items: Product[]; total: number; page: number; pageSize: number; canEdit: boolean; categories: string[] }
+type ProductsResponse = {
+  items: Product[]; total: number; page: number; pageSize: number; canEdit: boolean
+  categories: string[]; brands: string[]; filterCategory: string
+}
 
 function validPhoto(url: string | null) {
   if (!url) return null
@@ -53,6 +56,8 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
 }) {
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState('')
+  const [category, setCategory] = useState('')
+  const [brand, setBrand] = useState('')
   const [page, setPage] = useState(1)
   const [data, setData] = useState<ProductsResponse | null>(null)
   const [loadedKey, setLoadedKey] = useState('')
@@ -70,11 +75,11 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
 
   useEffect(() => {
     const controller = new AbortController()
-    const key = `${search}\u0000${page}`
+    const key = JSON.stringify([search, category, brand, page])
     setLoading(true)
     async function load() {
       try {
-        const params = new URLSearchParams({ q: search, page: String(page) })
+        const params = new URLSearchParams({ q: search, category, brand, page: String(page) })
         const response = await fetch(`/api/products?${params}`, {
           headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store', signal: controller.signal,
         })
@@ -93,9 +98,18 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
     }
     void load()
     return () => controller.abort()
-  }, [accessToken, search, page, refreshSignal, editRefresh])
+  }, [accessToken, search, category, brand, page, refreshSignal, editRefresh])
 
-  const visible = loadedKey === `${search}\u0000${page}` ? data : null
+  // An edited product may move the last item out of a brand. Drop that stale filter.
+  useEffect(() => {
+    if (data?.filterCategory === category && brand && !data.brands.includes(brand)) {
+      setBrand('')
+      setPage(1)
+    }
+  }, [data, category, brand])
+
+  const visible = loadedKey === JSON.stringify([search, category, brand, page]) ? data : null
+  const availableBrands = data?.filterCategory === category ? data.brands : []
   const pages = Math.max(1, Math.ceil((visible?.total ?? 0) / (visible?.pageSize ?? 12)))
   const money = new Intl.NumberFormat('en-LK', { maximumFractionDigits: 2 })
 
@@ -111,11 +125,36 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
         </div>
       </div>
 
-      <label className={styles.search}><Search size={18} aria-hidden="true" />
-        <span className={styles.srOnly}>Search products</span>
-        <input value={query} maxLength={80} placeholder="Search name, brand, category or model"
-          onChange={event => { setQuery(event.target.value); setPage(1) }} />
-      </label>
+      <div className={styles.filterBar} role="group" aria-label="Filter products">
+        <label className={styles.search}><Search size={18} aria-hidden="true" />
+          <span className={styles.srOnly}>Search products</span>
+          <input value={query} maxLength={80} placeholder="Search name, brand, category or model"
+            onChange={event => { setQuery(event.target.value); setPage(1) }} />
+        </label>
+        <label className={styles.filterSelect}>
+          <span className={styles.srOnly}>Category</span>
+          <select value={category} onChange={event => {
+            setCategory(event.target.value)
+            setBrand('')
+            setPage(1)
+          }} aria-label="Filter by category">
+            <option value="">All categories</option>
+            {(data?.categories ?? []).map(option => <option key={option} value={option}>{option}</option>)}
+          </select>
+        </label>
+        <label className={styles.filterSelect}>
+          <span className={styles.srOnly}>Brand</span>
+          <select value={brand} onChange={event => { setBrand(event.target.value); setPage(1) }}
+            aria-label="Filter by brand" disabled={loading && !data}>
+            <option value="">All brands</option>
+            {availableBrands.map(option => <option key={option} value={option}>{option}</option>)}
+          </select>
+        </label>
+        {(query || category || brand) && <button type="button" className={styles.clearFilters}
+          onClick={() => { setQuery(''); setSearch(''); setCategory(''); setBrand(''); setPage(1) }}>
+          Clear filters
+        </button>}
+      </div>
 
       {error && <p className={styles.error} role="alert">{error}{visible && ' · Showing last loaded products.'}</p>}
       <div className={styles.grid} aria-busy={loading}>
@@ -143,7 +182,7 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
         </motion.article>)}
       </div>
       {!visible && <p className={styles.empty}>{loading ? 'Loading products…' : 'Products unavailable.'}</p>}
-      {visible?.items.length === 0 && <p className={styles.empty}>No products match this search.</p>}
+      {visible?.items.length === 0 && <p className={styles.empty}>No products match these filters.</p>}
       <footer className={styles.footer}>
         <span>{visible ? `Showing ${visible.items.length} of ${visible.total} matching products` : '—'}</span>
         <div className={styles.pagination}>
@@ -165,6 +204,8 @@ export default function ProductsPage({ accessToken, refreshSignal }: {
         setCreating(false)
         setQuery('')
         setSearch('')
+        setCategory('')
+        setBrand('')
         setPage(result.last_page ?? 1)
         setEditRefresh(value => value + 1)
       }} />}

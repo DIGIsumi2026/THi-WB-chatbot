@@ -244,7 +244,7 @@ export default function DashboardAccess() {
           <div className={styles.inputWrap}>
             <Mail size={18} aria-hidden="true" />
             <input id="thi-email" type="email" autoComplete="username" value={email}
-              onChange={event => setEmail(event.target.value)} placeholder="name@company.com" required disabled={busy} />
+              onChange={event => setEmail(event.target.value)} placeholder="Enter Email Adress" required disabled={busy} />
           </div>
 
           <label htmlFor="thi-password">Password</label>
