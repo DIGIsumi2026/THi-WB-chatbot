@@ -35,11 +35,7 @@ export default function DashboardAccess() {
   const [range, setRange] = useState<DashboardRange>('7d')
   const dashboardRequest = useRef<AbortController | null>(null)
   const currentToken = useRef<string | null>(null)
-  const signOutTimer = useRef<number | null>(null)
-
-  useEffect(() => () => {
-    if (signOutTimer.current !== null) window.clearTimeout(signOutTimer.current)
-  }, [])
+  const dashboardScreen = useRef<HTMLDivElement>(null)
 
   const cancelRefresh = useCallback(() => {
     dashboardRequest.current?.abort()
@@ -59,6 +55,30 @@ export default function DashboardAccess() {
       setLeavingLogin(false)
     }
   }, [cancelRefresh])
+
+  useEffect(() => {
+    const client = supabase
+    const screen = dashboardScreen.current
+    if (!signingOut || !client || !screen) return
+    let cancelled = false
+
+    const finishSignOut = async () => {
+      // Wait for the committed CSS animation. Reduced motion has no animation to wait for.
+      await Promise.allSettled(screen.getAnimations().map(animation => animation.finished))
+      if (cancelled || !currentToken.current) return
+      try {
+        const { error } = await client.auth.signOut()
+        if (error) throw error
+        if (!cancelled) applySession(null)
+      } catch {
+        if (cancelled || !currentToken.current) return
+        setSigningOut(false)
+        setMessage('Could not sign out. Please try again.')
+      }
+    }
+    void finishSignOut()
+    return () => { cancelled = true }
+  }, [signingOut, applySession])
 
   const onSessionExpired = useCallback((token: string) => {
     if (token !== currentToken.current) return
@@ -253,28 +273,13 @@ export default function DashboardAccess() {
   )
 
   function signOut() {
-    const client = supabase
-    if (!client || signingOut) return
+    if (!supabase || signingOut) return
     setSigningOut(true)
     setMessage('')
-    async function finishSignOut() {
-      signOutTimer.current = null
-      if (!client || !currentToken.current) return
-      try {
-        const { error } = await client.auth.signOut()
-        if (error) throw error
-      } catch {
-        if (!currentToken.current) return
-        setSigningOut(false)
-        setMessage('Could not sign out. Please try again.')
-      }
-    }
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) void finishSignOut()
-    else signOutTimer.current = window.setTimeout(() => void finishSignOut(), EXIT_DURATION)
   }
 
   return (
-    <div className={`${manrope.className} ${signingOut ? styles.screenLeaving : styles.dashboardEnter}`} inert={signingOut}>
+    <div ref={dashboardScreen} className={`${manrope.className} ${signingOut ? styles.screenLeaving : styles.dashboardEnter}`} inert={signingOut}>
       <DashboardStep2 liveData={data} isLoading={loading} range={range} onRangeChange={changeRange}
         accessToken={session.access_token} onSent={() => void refresh(session.access_token, range)}
         onRefresh={() => void refresh(session.access_token, range)}

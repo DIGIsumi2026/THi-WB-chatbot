@@ -57,7 +57,7 @@
 .signin h1 {
   margin:11px 0 0;
   font-size:clamp(28px,3vw,36px);
-  font-weight:800;
+  font-weight:600;
   letter-spacing:-.035em;
   line-height:1.15;
 }
@@ -103,6 +103,11 @@
 }
 .inputWrap input::placeholder {
   color:#a8b3aa;
+}
+.inputWrap input:is(:autofill, :-webkit-autofill) {
+  background-clip:text;
+  -webkit-text-fill-color:#fff;
+  caret-color:#fff;
 }
 .inputWrap input:disabled {
   opacity:.65;
@@ -171,11 +176,11 @@
 .shake {
   animation:loginShake .42s ease-in-out;
 }
-.loginLeaving {
+.screenLeaving {
   animation:loginFadeOut .48s ease-in forwards;
   pointer-events:none;
 }
-.dashboardEnter {
+.dashboardEnter,.loginEnter {
   animation:dashboardFadeIn .5s ease-out both;
 }
 @keyframes loginShake {
@@ -223,6 +228,6 @@
   .signin {width:min(430px,100%);margin:0 auto;background:rgba(12,15,15,.87);}
 }
 @media(prefers-reduced-motion:reduce) {
-  .shake,.loginLeaving,.dashboardEnter {animation:none;}
+  .shake,.screenLeaving,.dashboardEnter,.loginEnter {animation:none;}
   .submit,.inputWrap {transition:none;}
 }
