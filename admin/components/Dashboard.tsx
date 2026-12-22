@@ -821,6 +821,9 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
             //products-page
             if (showProducts) setProductsRefresh(value => value + 1);
 
+            //sales-team 
+            if (showTeam) setSalesTeamRefresh(value => value + 1);
+
             //settings-page
             if (showSettings) setSettingsRefresh(value => value + 1);
 

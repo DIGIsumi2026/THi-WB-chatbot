@@ -63,8 +63,28 @@
 .active {background:#e6f5ed;color:#167347;}
 .inactive {background:#f0f2f5;color:#687986;}
 .error {margin:0;padding:10px 14px;border-radius:10px;background:#fff1ee;color:#9b3333;font-size:12px;}
+.headActions {display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.addButton,.editButton {display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:7px 12px;border:1px solid #b9dec9;border-radius:9px;background:#e5f5ec;color:#087747;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;}
+.editButton {min-height:32px;background:#fff;}
+.addButton:focus-visible,.editButton:focus-visible,.dialog button:focus-visible,.dialog input:focus-visible,.dialog select:focus-visible {outline:2px solid #078b52;outline-offset:2px;}
+.you {display:block;color:#6b8790;font-size:10px;font-weight:500;}
+.overlay {position:fixed;inset:0;z-index:10000;display:grid;place-items:center;padding:18px;background:rgba(10,24,32,.57);}
+.dialog {display:flex;flex-direction:column;width:min(560px,100%);max-height:min(92vh,900px);overflow:hidden;border-radius:16px;background:#f8fbfd;box-shadow:0 22px 80px rgba(0,0,0,.26);}
+.dialogHead {display:flex;align-items:flex-start;justify-content:space-between;gap:15px;padding:20px 23px;border-bottom:1px solid #e1e9ed;}
+.dialogHead h2 {margin:0;font-size:20px;}.dialogHead p {margin:6px 0 0;color:#66808b;font-size:12px;}
+.dialogHead button {display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:8px;background:#ecf2f4;color:#315461;cursor:pointer;}
+.dialogBody {min-height:0;overflow:auto;padding:20px 23px 24px;}
+.form {display:grid;gap:14px;}.form h3 {margin:0;font-size:15px;}.form label {display:grid;gap:7px;color:#45616d;font-size:12px;font-weight:700;}
+.form input,.form select {width:100%;min-height:40px;padding:8px 11px;border:1px solid #d2e0e7;border-radius:8px;background:#fff;color:#10283a;font:inherit;font-size:13px;}
+.form .switch {display:flex;align-items:center;gap:9px;}.switch input {width:18px;min-height:18px;accent-color:#078b52;}
+.passwordRow {display:flex;gap:7px;}.passwordRow input {flex:1;min-width:0;}.passwordRow button {display:grid;place-items:center;width:40px;border:1px solid #d2e0e7;border-radius:8px;background:#fff;color:#315461;cursor:pointer;}
+.help {margin:0;color:#6b8390;font-size:12px;line-height:1.5;}.emailForm {margin-top:22px;padding-top:19px;border-top:1px solid #e1e9ed;}
+.formActions {display:flex;justify-content:flex-end;gap:9px;margin-top:3px;}.formActions button {min-height:39px;padding:8px 14px;border:1px solid #d2e0e7;border-radius:8px;background:#fff;color:#31505e;font:inherit;font-size:13px;cursor:pointer;}
+.formActions button[type=submit] {border-color:#008746;background:#008746;color:#fff;font-weight:700;}.formActions button:disabled,.dialogHead button:disabled {opacity:.5;cursor:default;}
+.dialog .error {margin-bottom:15px;}.success {margin:0 0 15px;padding:10px 14px;border-radius:9px;background:#e4f5ec;color:#087747;font-size:12px;}
 @media(max-width:620px) {
   .summary {align-items:flex-start;min-height:0;flex-wrap:wrap;}
   .count {margin-left:0;width:100%;}
   .directoryHead {align-items:flex-start;flex-direction:column;}
+  .dialogHead,.dialogBody {padding-left:16px;padding-right:16px;}
 }
