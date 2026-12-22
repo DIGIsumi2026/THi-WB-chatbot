@@ -4,17 +4,18 @@ import { useState } from "react";
 import Image from "next/image";
 import { motion } from "motion/react";
 import {
-  BarChart3, Headphones, LayoutDashboard,
-  LogOut, MessagesSquare, Package, PanelLeft, PanelLeftDashed, Settings2, UsersRound,
+  BarChart3, ChevronLeft, ChevronRight, Headphones, LayoutDashboard,
+  LogOut, MessagesSquare, Package, Settings2, UsersRound,
   type LucideIcon,
 } from "lucide-react";
 import { imageAssets } from "../assets/imageassets";
+import type { DashboardRole } from "./useDashboardRole";
 import styles from "./DashboardSidebar.module.css";
 
 export type DashboardSection =
   | "overview" | "inbox" | "customers" | "team" | "sla" | "products" | "settings";
 
-type NavItem = { key: DashboardSection; label: string; icon: LucideIcon };
+type NavItem = { key: DashboardSection; label: string; icon: LucideIcon; count?: number };
 
 export const dashboardNavigation: NavItem[] = [
   { key: "overview", label: "Overview", icon: LayoutDashboard },
@@ -27,19 +28,24 @@ export const dashboardNavigation: NavItem[] = [
 ];
 
 export default function DashboardSidebar({
-  active, onSelect, mobileOpen, onClose, onSignOut, collapsed, onToggle, inboxUnread,
+  active, onSelect, mobileOpen, onClose, onSignOut, collapsed, onToggle, role, inboxUnread,
 }: {
   active: DashboardSection;
+  role: DashboardRole;
+  inboxUnread: number;
   onSelect: (section: DashboardSection) => void;
   mobileOpen: boolean;
   onClose: () => void;
   onSignOut: () => void;
   collapsed: boolean;
   onToggle: () => void;
-  inboxUnread: number;
 }) {
-  // clicking the toggle while hovered should collapse it immediately.
+  // Clicking the toggle while hovered should collapse it immediately.
   const [hoverLock, setHoverLock] = useState(false);
+  const visibleNavigation = role === "manager"
+    ? dashboardNavigation.filter(item => item.key !== "settings")
+    : dashboardNavigation;
+  const profileLabel = role === "manager" ? "THi Sales" : "THi Admin";
 
   return (
     <>
@@ -55,7 +61,7 @@ export default function DashboardSidebar({
         </div>
 
         <nav className={styles.navigation} aria-label="Dashboard navigation">
-          {dashboardNavigation.map(({ key, label, icon: Icon }) => (
+          {visibleNavigation.map(({ key, label, icon: Icon, count }) => (
             <button key={key} type="button"
               className={`${styles.navItem} ${active === key ? styles.navActive : ""}`}
               aria-label={label} aria-current={active === key ? "page" : undefined}
@@ -63,9 +69,10 @@ export default function DashboardSidebar({
               onClick={() => { onSelect(key); onClose(); }}>
               <Icon size={20} strokeWidth={2} aria-hidden="true" />
               <span className={styles.navLabel}>{label}</span>
-              {key === "inbox" && inboxUnread > 0 && (
-                <span className={styles.navCount}>{inboxUnread > 99 ? "99+" : inboxUnread}</span>
-              )}
+              {(key === "inbox" ? inboxUnread > 0 : count !== undefined) &&
+                <span className={styles.navCount} aria-label={`${key === "inbox" ? inboxUnread : count} unread messages`}>
+                  {key === "inbox" ? (inboxUnread > 99 ? "99+" : inboxUnread) : count}
+                </span>}
             </button>
           ))}
         </nav>
@@ -75,15 +82,12 @@ export default function DashboardSidebar({
             onClick={() => { setHoverLock(true); onToggle(); }}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-expanded={!collapsed} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
-            <span className={styles.toggleIcon} aria-hidden="true">
-              <PanelLeft size={20} className={styles.collapseIcon} />
-              <PanelLeftDashed size={20} className={styles.expandIcon} />
-            </span>
+            {collapsed ? <ChevronRight size={20} aria-hidden="true" /> : <ChevronLeft size={20} aria-hidden="true" />}
             <span className={styles.footerLabel}>{collapsed ? "Expand sidebar" : "Collapse sidebar"}</span>
           </button>
-          <div className={styles.profileRow} title={collapsed ? "THi Admin" : undefined}>
-            <div className={styles.profileAvatar} aria-hidden="true">A</div>
-            <div className={styles.profileDetails}><strong>THi Admin</strong><small>Sales dashboard</small></div>
+          <div className={styles.profileRow} title={collapsed ? profileLabel : undefined}>
+            <div className={styles.profileAvatar} aria-hidden="true">{role === "manager" ? "S" : "A"}</div>
+            <div className={styles.profileDetails}><strong>{profileLabel}</strong><small>Sales dashboard</small></div>
           </div>
           <motion.button type="button" className={`${styles.footerButton} ${styles.signOutButton}`}
             aria-label="Sign out" title={collapsed ? "Sign out" : undefined}

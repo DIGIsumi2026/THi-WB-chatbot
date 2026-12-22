@@ -14,6 +14,7 @@ import {
   ShieldCheck, Timer, UsersRound, X, SendHorizontal, RefreshCw,
 } from "lucide-react";
 import DashboardSidebar, { dashboardNavigation, type DashboardSection } from "./DashboardSidebar";
+import { useDashboardRole } from "./useDashboardRole";
 import styles from "./Dashboard.module.css";
 
 //live-chat
@@ -701,6 +702,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   onSessionExpired?: (token: string) => void;
   statusMessage?: string;
 }) {
+  const { role: dashboardRole, error: dashboardAccessError } = useDashboardRole(accessToken);
   const [active, setActive] = useState<DashboardSection | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -723,15 +725,24 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
   useEffect(() => {
     const restoreSection = () => {
       const section = new URLSearchParams(window.location.search).get("section");
-      setActive(dashboardNavigation.find(item => item.key === section)?.key ?? "overview");
+      const requested = dashboardNavigation.find(item => item.key === section)?.key ?? "overview";
+      if (dashboardRole === "manager" && requested === "settings") {
+        const url = new URL(window.location.href);
+        url.searchParams.set("section", "overview");
+        window.history.replaceState(null, "", url);
+        setActive("overview");
+      } else {
+        setActive(requested);
+      }
       if (section !== "inbox") setTargetCustomer(null);
     };
     restoreSection();
     window.addEventListener("popstate", restoreSection);
     return () => window.removeEventListener("popstate", restoreSection);
-  }, []);
+  }, [dashboardRole]);
 
   function selectSection(section: DashboardSection) {
+    if (dashboardRole === "manager" && section === "settings") return;
     if (section === active) return;
     const url = new URL(window.location.href);
     url.searchParams.set("section", section);
@@ -776,7 +787,9 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
 
   //customer-page
   const showCustomers = active === "customers";
-  if (active === null) return <div className={styles.shell} aria-busy="true" />;
+  if (dashboardAccessError) return <div className={styles.shell} role="alert">{dashboardAccessError}</div>;
+  if (active === null || !dashboardRole || (dashboardRole === "manager" && active === "settings"))
+    return <div className={styles.shell} aria-busy="true" />;
 
   //sales-page
   const showTeam = active === "team";
@@ -791,6 +804,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
     <div className={styles.shell}>
       <DashboardSidebar
         active={active}
+        role={dashboardRole}
         onSelect={section => {
           if (section !== "inbox") setTargetCustomer(null);
           selectSection(section);
@@ -894,7 +908,7 @@ export default function DashboardStep2({ liveData, isLoading, range, onRangeChan
           <ProductsPage accessToken={accessToken} refreshSignal={productsRefresh} />
 
           //settins-page
-        ) : showSettings ? (
+        ) : showSettings && dashboardRole === "admin" ? (
            <BotSettingsPage accessToken={accessToken} refreshSignal={settingsRefresh} />
            
         ) : (
