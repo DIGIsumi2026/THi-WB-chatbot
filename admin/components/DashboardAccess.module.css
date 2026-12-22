@@ -27,19 +27,18 @@
   position:absolute;
   z-index:-1;
   inset:0;
-  background:linear-gradient(90deg,rgba(3,5,5,.96) 0%,rgba(3,5,5,.88) 22%,rgba(3,5,5,.62) 38%,rgba(3,5,5,.12) 67%,rgba(3,5,5,.08) 100%);
+  background:linear-gradient(90deg,rgba(3,5,5,.56) 0%,rgba(3,5,5,.38) 22%,rgba(3,5,5,.25) 38%,rgba(3,5,5,.10) 67%,rgba(3,5,5,.08) 100%);
   pointer-events:none;
 }
 .loginContent {
   width:100%;
-  max-width:1760px;
-  margin:0 auto;
-  padding:40px clamp(24px,7vw,112px);
+  padding:40px clamp(24px,3vw,48px);
 }
 .signin {
   display:flex;
   flex-direction:column;
-  width:min(430px,100%);
+  width:min(470px,100%);
+  margin-left:auto;
   gap:12px;
   padding:clamp(27px,3vw,40px);
   border:1px solid rgba(255,225,174,.18);
@@ -218,9 +217,9 @@
 @media(max-width:680px) {
   .loginPage {place-items:center;}
   .backgroundImage {object-position:38% center;}
-  .backgroundShade {background:linear-gradient(90deg,rgba(3,5,5,.86),rgba(3,5,5,.74));}
+  .backgroundShade {background:linear-gradient(90deg,rgba(3,5,5,.60),rgba(3,5,5,.50));}
   .loginContent {padding:24px;}
-  .signin {margin:0 auto;background:rgba(12,15,15,.87);}
+  .signin {width:min(430px,100%);margin:0 auto;background:rgba(12,15,15,.87);}
 }
 @media(prefers-reduced-motion:reduce) {
   .shake,.loginLeaving,.dashboardEnter {animation:none;}
