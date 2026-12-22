@@ -159,8 +159,8 @@
   transition:background .2s ease,transform .2s ease;
 }
 .submit:hover:not(:disabled) {
-  background:#9d8a10;
-  color:#f3f6f6;
+  background:#FFE1AE;
+  color:#000000;
   transform:translateY(-1px);
 }
 .submit:disabled,.showPassword:disabled {
