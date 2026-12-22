@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Activity, Bot, CheckCircle2, CircleAlert, Clock3, FlaskConical, History,
-  MessageSquareText, RefreshCw, Wifi, WifiOff } from 'lucide-react'
+  MessageSquareText, Wifi, WifiOff } from 'lucide-react'
 import styles from './BotSettingsPage.module.css'
 
 type Health = {
@@ -98,13 +98,6 @@ export default function BotSettingsPage({ accessToken, refreshSignal }: {
   const stale = health?.status === 'online' && healthAge > 5 * 60_000
 
   return <div className={styles.page} aria-busy={loading}>
-    <div className={styles.intro}>
-      <div><h2><Bot size={23} /> Bot &amp; Settings</h2>
-        <p>Connection records, customer bot sessions and actual messages · Sri Lanka time</p></div>
-      <button type="button" onClick={() => { setLoading(true); void load() }} disabled={loading}>
-        <RefreshCw size={16} /> Refresh
-      </button>
-    </div>
     {error && <p className={styles.error} role="alert">{error}</p>}
     {loading && !snapshot && <p className={styles.loading} role="status">Loading bot diagnostics…</p>}
     {snapshot && <>
